@@ -1,11 +1,9 @@
 name: LingoTide unsigned iPhone IPA
 on:
   push:
-    branches: [main]
-    paths:
-      - '.github/workflows/iphone-ipa.yml'
-      - 'Packaging/iphone.py'
-  workflow_dispatch: {} # Manual runs only build and check the package.
+    branches: [feature/meeting-library-beta2]
+    paths: ['.github/workflows/iphone-ipa.yml']
+  workflow_dispatch: {} # Manual runs build and check only.
 
 permissions:
   contents: read
@@ -15,31 +13,22 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  IPA: LingoTide-1.0.0-1-iphoneos-arm64-unsigned.ipa
-  TAG: v1.0.0-beta.1
-  BASE: 5883c18b0c49052d4aba6b9ea0e375dac03ed940
-  PREVIOUS: 3de149bafab2b878dd50e62ec0057bbdd2339eb8
+  IPA: LingoTide-1.0.0-2-iphoneos-arm64-unsigned.ipa
+  TAG: v1.0.0-beta.2
+  VALIDATED: 447b95cd8d405154ba851221791c5d7c17003996
+  VALIDATION_RUN: '49004625922'
+  ARTIFACT: lingotide-iphone-49004625922-1
+  SHA256: ac17570b15e6a335b49693479788e3c65dbdb7b595182c239fcdf53d74213ce8
 
 jobs:
   package:
-    if: github.repository == 'Xenon-XG/LingoTide' && github.repository_id == '1493782700' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'Xenon-XG/LingoTide' && github.repository_id == '1493782700'
     runs-on: macos-26
     timeout-minutes: 12
-    outputs:
-      digest: ${{ steps.check.outputs.digest }}
-      artifact: ${{ steps.check.outputs.artifact }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 3
           persist-credentials: false
-      - name: Confirm the validated app is unchanged for this prerelease
-        if: github.event_name == 'push' && github.event.before == env.PREVIOUS
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD^)" = "$PREVIOUS"
-          git diff --exit-code --no-ext-diff --quiet "$BASE" HEAD -- . \
-            ':(exclude)Packaging/iphone.py' ':(exclude).github/workflows/iphone-ipa.yml'
       - name: Prepare the pinned runtime without any model downloads
         run: |
           set -euo pipefail
@@ -76,40 +65,74 @@ jobs:
           compression-level: 0
           retention-days: 7
 
-  publish:
-    # Only this packaging revision may publish. No checkout or repository code runs here.
-    if: github.event_name == 'push' && github.event.before == '3de149bafab2b878dd50e62ec0057bbdd2339eb8' && github.ref == 'refs/heads/main' && github.repository_id == '1493782700'
-    needs: package
+  validate:
+    if: github.event_name == 'push' && github.event.before == '447b95cd8d405154ba851221791c5d7c17003996' && github.ref == 'refs/heads/feature/meeting-library-beta2' && github.repository == 'Xenon-XG/LingoTide' && github.repository_id == '1493782700'
     runs-on: ubuntu-24.04
+    timeout-minutes: 6
     permissions:
-      contents: write
-    timeout-minutes: 5
-    env:
-      SHA256: ${{ needs.package.outputs.digest }}
+      actions: read
+      contents: read
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Require a successful validation and unchanged payload source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "$VALIDATED"
+          git diff --exit-code --no-ext-diff --quiet "$VALIDATED" HEAD -- . ':(exclude).github/workflows/iphone-ipa.yml'
+          result="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VALIDATION_RUN" --jq '[.head_sha, .head_branch, .path, .event, .conclusion, .run_attempt] | @tsv')"
+          printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$VALIDATED" "feature/meeting-library-beta2" ".github/workflows/ios-validation.yml" push success 1 | cmp - <(printf '%s\n' "$result")
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ needs.package.outputs.artifact }}
+          run-id: ${{ env.VALIDATION_RUN }}
+          github-token: ${{ github.token }}
+          name: ${{ env.ARTIFACT }}
           path: package
-          digest-mismatch: error
-      - name: Compare the two files with the macOS build output
+      - name: Recheck the exact macOS validation artifact
         working-directory: package
         run: |
           set -euo pipefail
-          test -f "$IPA" && test -f "$IPA.sha256"
-          [[ "$SHA256" =~ ^[a-f0-9]{64}$ ]]
+          test "$(find . -mindepth 1 | wc -l)" -eq 2
+          test -f "$IPA" && test ! -L "$IPA" && test -f "$IPA.sha256" && test ! -L "$IPA.sha256"
           printf '%s  %s\n' "$SHA256" "$IPA" | cmp - "$IPA.sha256"
           sha256sum --check "$IPA.sha256"
           unzip -tq "$IPA"
-      - name: Create a new public prerelease without replacing any tag or asset
+          python3 "$GITHUB_WORKSPACE/Packaging/iphone.py" verify "$IPA"
+
+  publish:
+    # Only the direct workflow-only successor of this exact green commit can
+    # publish. No checkout, repository script, signing or server secrets.
+    needs: validate
+    if: github.event_name == 'push' && github.event.before == '447b95cd8d405154ba851221791c5d7c17003996' && github.ref == 'refs/heads/feature/meeting-library-beta2' && github.repository_id == '1493782700'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          run-id: ${{ env.VALIDATION_RUN }}
+          github-token: ${{ github.token }}
+          name: ${{ env.ARTIFACT }}
+          path: package
+      - name: Publish a new unsigned preview without changing any existing tag or release
         working-directory: package
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          test "$(find . -mindepth 1 | wc -l)" -eq 2
+          test -f "$IPA" && test ! -L "$IPA" && test -f "$IPA.sha256" && test ! -L "$IPA.sha256"
+          printf '%s  %s\n' "$SHA256" "$IPA" | cmp - "$IPA.sha256"
+          sha256sum --check "$IPA.sha256"
           repo="repos/$GITHUB_REPOSITORY"
           test "$(gh api "$repo" --jq '.visibility')" = public
-          test "$(gh api "$repo/git/ref/heads/main" --jq '.object.sha')" = "$GITHUB_SHA"
+          test "$(gh api "$repo/git/ref/heads/feature/meeting-library-beta2" --jq '.object.sha')" = "$GITHUB_SHA"
           refs="$(gh api "$repo/git/matching-refs/tags/$TAG" --jq '.[].ref')"
           releases="$(gh api --paginate "$repo/releases?per_page=100" --jq '.[].tag_name')"
           if grep -Fxq "refs/tags/$TAG" <<< "$refs" || grep -Fxq "$TAG" <<< "$releases"; then
@@ -118,34 +141,36 @@ jobs:
           fi
           url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           cat > "$RUNNER_TEMP/notes.md" <<EOF
-          **未签名 IPA，必须先使用自己的 Apple 开发签名和匹配的描述文件重新签名，才能安装到 iPhone。** 直接在手机上下载无法安装。
+          **未签名真机 IPA。需用自己的 Apple 开发签名和匹配的描述文件重新签名，才能安装。** 仅供试用，iPhone ARM64、iOS 17 及以上，1.0.0 构建 2。未上架。
 
-          听澜 1.0.0（构建 1）· iPhone ARM64 · iOS 17.0 及以上 · Release 配置
+          **保留历史升级**　沿用相同的签名应用标识（原团队和 Bundle ID）直接覆盖。请勿为重签先卸载，卸载会删除本机会议、原音和模型。真机重签覆盖尚未测试。
 
-          - 下载下方的 **$IPA**，保留同名校验文件可在 Mac 上核对下载内容。
-          - 包内有离线模型清单和第三方许可。首次使用需在应用内下载或导入约 505.8 MB 的中英模型，权重未随包分发。
-          - 此次打包未改变[已通过 61 项测试的应用源码]($url/actions/runs/48973914364)。测试使用模拟器和合成音频。尚未在实体 iPhone 上验证安装、双麦、飞行模式、功耗或延迟。
-          - [本次编译和校验]($url/actions/runs/$GITHUB_RUN_ID) · [对应源码]($url/tree/$GITHUB_SHA) · [模型及依赖来源]($url/blob/$GITHUB_SHA/Resources/Licenses/Sources.txt)
+          - 「本次保存」可分别选择字幕和原音，默认均关闭。录音须事先获同意。结束后存入历史或放弃。历史可搜索、点字幕回听、拖动、暂停和整场删除。
+          - 应用不上传会议或做云同步。文件受 iOS 保护，草稿和历史已请求排除备份，实际行为由系统决定。
+          - 默认中英约 505.8 MB，与上一版相同。已有中英时可另选日英约 257.3 MB、菲英约 389.5 MB。首次使用须下载或导入对应文件。IPA 内没有模型权重。
+          - 菲英为试用，需指定发言语言，暂停可换向。混说容易漏掉批号、否定、时间和数量，请对照原音。未提供中菲直译。
+          - 强底噪下请靠近麦克风并复核。主机对照 135 段英语公开朗读，加入 12 dB 信噪比白噪声和 105 毫秒回声后，日英自动模式的英语转写词错率由 12.2% 升到 46.2%。这是模拟压力测试，未使用实际会议。
+          - 安装包原样取自通过验收的[应用提交]($url/commit/$VALIDATED)。发布标签指向[发布提交]($url/commit/$GITHUB_SHA)，与应用提交只差发布工作流。
+          - [实测与复现]($url/blob/$VALIDATED/Verification/Beta2.md) · [模型来源及许可]($url/blob/$VALIDATED/Resources/Licenses/Sources.txt) · [原始构建和模拟器测试]($url/actions/runs/$VALIDATION_RUN) · [发布校验]($url/actions/runs/$GITHUB_RUN_ID)
+          - 限于模拟器和主机测试。未验证真机安装、物理麦克风、双路、蓝牙、飞行模式、锁屏保护、实际功耗或热性能。
 
-          **SHA-256（签名前）**
+          **签名前 SHA-256**
 
               $SHA256
 
-          **Mac 校验命令**（将两个文件放在同一目录）
+          **Mac 上校验**　把两个文件放到同一目录再执行
 
               shasum -a 256 -c $IPA.sha256
           EOF
           gh release create "$TAG" "$IPA" "$IPA.sha256" --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "听澜 LingoTide 1.0.0 Beta 1 · iPhone ARM64 · 未签名" \
+            --title "听澜 LingoTide 1.0.0 Beta 2 · 会议历史与多语 · 未签名 iPhone IPA" \
             --notes-file "$RUNNER_TEMP/notes.md"
 
   download:
-    needs: [package, publish]
+    needs: publish
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    env:
-      SHA256: ${{ needs.package.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
