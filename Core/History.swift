@@ -17,12 +17,14 @@ struct Retention: Codable, Equatable, Sendable {
 }
 
 enum ArchiveError: Error, LocalizedError, Equatable {
-    case unavailable, full, empty, corrupt, remove, alreadyClosed
+    case unavailable, full, empty, missingText, missingSound, corrupt, remove, alreadyClosed
     var errorDescription: String? {
         switch self {
         case .unavailable: return "无法写入受保护的本机文件。请解锁后重试，或关闭本次留存。"
         case .full: return "本机空间不足。请释放空间后重试，或关闭本次留存。"
         case .empty: return "所选内容没有可保存的数据。请选择另一项，或清空本场。"
+        case .missingText: return "没有可保存的字幕。可取消勾选字幕，仅保留已录原音。"
+        case .missingSound: return "本次没有可保存的原音。可取消勾选原音，仅保留已有字幕。"
         case .corrupt: return "文件丢失或损坏，无法读取。可返回会议历史删除这条记录。"
         case .remove: return "没有完成删除。请解锁手机并重试。"
         case .alreadyClosed: return "本场记录已关闭。"
@@ -66,7 +68,7 @@ struct ArchivedMeeting: Sendable {
     let soundFrames: Int
     let warnings: [String]
     func canSeek(_ row: Caption) -> Bool {
-        sound != nil && !row.flags.contains(.gap) && row.start >= 0 && row.start < soundFrames
+        sound != nil && !row.flags.contains(.gap) && row.start >= 0 && row.end > row.start && row.end <= soundFrames
     }
 }
 
@@ -134,8 +136,8 @@ struct MeetingLibrary: Sendable {
         guard root.isFileURL, root.lastPathComponent == "TinglanHistory", root.pathComponents.count >= 3,
               !root.pathComponents.contains(".."),!root.pathComponents.contains(".") else { throw ArchiveError.unavailable }
     }
-    func requireSpace(audio: Bool) throws {
-        let minimum: Int64 = audio ? 8_388_608 : 1_048_576
+    func requireSpace(audio: Bool,additionalBytes:Int = 0) throws {
+        let minimum: Int64 = (audio ? 8_388_608 : 1_048_576) + Int64(additionalBytes)
         guard try space(root) >= minimum else { throw ArchiveError.full }
     }
     private func checkFolder(_ folder: URL) throws {
@@ -144,6 +146,9 @@ struct MeetingLibrary: Sendable {
     }
     static func protect(_ path: URL) throws {
         #if os(iOS)
+        // Also set on the parent directories before any content exists.
+        // Replacement and modification can reset backup metadata, so reapply
+        // on every atomic replacement and at track checkpoints.
         var url = path
         var flags = URLResourceValues()
         flags.isExcludedFromBackup = true
@@ -174,13 +179,15 @@ struct MeetingLibrary: Sendable {
         let folder = directory(entry.id)
         try checkFolder(folder)
         let manifest = folder.appendingPathComponent("meeting.json")
-        let data = try JSONEncoder().encode(entry)
+        try Self.writeProtected(try JSONEncoder().encode(entry),to:manifest)
+    }
+    fileprivate static func writeProtected(_ data:Data,to file:URL) throws {
         #if os(iOS)
-        try data.write(to:manifest,options:[.atomic,.completeFileProtection])
+        try data.write(to:file,options:[.atomic,.completeFileProtection])
         #else
-        try data.write(to:manifest,options:.atomic)
+        try data.write(to:file,options:.atomic)
         #endif
-        try Self.protect(manifest)
+        try Self.protect(file)
     }
     func newTrack(_ path: URL, initial: Data = Data()) throws -> FileHandle {
         var attrs: [FileAttributeKey:Any] = [.posixPermissions:0o600]
@@ -246,7 +253,8 @@ struct MeetingLibrary: Sendable {
             try Task.checkCancellation()
             guard line.count <= 65536, var row = try? JSONDecoder().decode(Caption.self,from:Data(line)),
                   row.settled, row.start >= 0, row.end > row.start, row.end <= 1_600_000_000_000,
-                  (0...31).contains(row.lane), row.original.utf8.count <= 16_384,
+                  (0...31).contains(row.lane), row.speaker.map({ (1...100_000).contains($0) }) ?? true,
+                  row.original.utf8.count <= 16_384,
                   (row.translated?.utf8.count ?? 0) <= 16_384, seen.insert(row.id).inserted,
                   entry.pair.languages.contains(row.source), row.target == entry.pair.other(row.source) else {
                 if entry.unfinished { lost = true; continue }
@@ -279,6 +287,7 @@ struct MeetingLibrary: Sendable {
                 defer { try? update.close() }
                 try update.write(contentsOf:correct)
                 try update.synchronize()
+                try Self.protect(file)
             }
         } else {
             guard header == correct, frames == entry.audioFrames,
@@ -414,6 +423,12 @@ final class MeetingDraft: @unchecked Sendable {
         try sound.write(contentsOf:MeetingWAV.header(frames:entry.audioFrames,channels:entry.channels))
         try sound.seekToEnd()
         try sound.synchronize()
+        try MeetingLibrary.protect(audio)
+    }
+    private func syncText() throws {
+        guard let script else { return }
+        try script.synchronize()
+        try MeetingLibrary.protect(text)
     }
     private func failAudio() {
         guard !closed, !entry.partialAudio else { return }
@@ -428,6 +443,7 @@ final class MeetingDraft: @unchecked Sendable {
         guard !closed,!entry.partialText else { return }
         entry.partialText = true
         try? script?.truncate(atOffset:UInt64(textBytes))
+        try? MeetingLibrary.protect(text)
         try? script?.close()
         script = nil
         issue(id,.text)
@@ -457,7 +473,7 @@ final class MeetingDraft: @unchecked Sendable {
         io.async { [self] in
             guard !closed else { return }
             do { try syncHeader() } catch { failAudio() }
-            do { try script?.synchronize() } catch { failText() }
+            do { try syncText() } catch { failText() }
         }
     }
     private func perform<T: Sendable>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
@@ -468,7 +484,7 @@ final class MeetingDraft: @unchecked Sendable {
     private func closeHandles() {
         lock.withLock { stopped = true }
         do { try syncHeader(); try sound?.close() } catch { failAudio() }
-        do { try script?.synchronize(); try script?.close() } catch { failText() }
+        do { try syncText(); try script?.close() } catch { failText() }
         sound = nil
         script = nil
     }
@@ -478,7 +494,7 @@ final class MeetingDraft: @unchecked Sendable {
         try await perform { [self] in
             guard !closed else { throw ArchiveError.alreadyClosed }
             closeHandles()
-            if keep.text && !plan.text && !lateText.isEmpty && entry.count == 0 {
+            if keep.text && !lateText.isEmpty && entry.count == 0 {
                 // The in-memory transcript includes retired rows, never probe audio.
                 // A pre-enabled text track always takes precedence over this fallback.
                 var payload = Data()
@@ -491,16 +507,21 @@ final class MeetingDraft: @unchecked Sendable {
                     written += 1
                 }
                 guard !payload.isEmpty, payload.count <= 32*1024*1024 else { throw ArchiveError.empty }
-                try store.requireSpace(audio:false)
-                let file = try store.newTrack(text,initial:payload)
-                try file.close()
+                // An explicit end-of-meeting choice is written atomically off
+                // the main actor. A low-space error leaves memory available for retry.
+                try store.requireSpace(audio:false,additionalBytes:payload.count)
+                try MeetingLibrary.writeProtected(payload,to:text)
                 entry.count = written
                 textBytes = payload.count
             }
+            // Never silently downgrade a requested two-track meeting.
+            guard keep.enabled else { throw ArchiveError.empty }
+            if keep.text && entry.count == 0 { throw keep.audio ? ArchiveError.missingText : ArchiveError.empty }
+            if keep.audio && (!plan.audio || entry.audioFrames == 0) {
+                throw keep.text ? ArchiveError.missingSound : ArchiveError.empty
+            }
             var final = entry
-            final.retained.text = keep.text && entry.count > 0
-            final.retained.audio = keep.audio && plan.audio && entry.audioFrames > 0
-            guard final.retained.enabled else { throw ArchiveError.empty }
+            final.retained = keep
             final.title = String(title.trimmingCharacters(in:.whitespacesAndNewlines).prefix(60))
             guard final.title.utf8.count <= 768 else { throw ArchiveError.unavailable }
             final.frames = max(entry.frames,frames)
@@ -516,11 +537,13 @@ final class MeetingDraft: @unchecked Sendable {
                 defer { try? handle.close() }
                 guard try handle.read(upToCount:44) == MeetingWAV.header(frames:entry.audioFrames,channels:entry.channels)
                     else { throw ArchiveError.corrupt }
+                try MeetingLibrary.protect(audio)
                 final.audioDigest = try LocalStore.digest(audio)
             } else { final.audioFrames = 0 }
             if final.retained.text {
                 let size = (try fs.attributesOfItem(atPath:text.path)[.size] as? NSNumber)?.intValue
                 guard size == textBytes else { throw ArchiveError.corrupt }
+                try MeetingLibrary.protect(text)
                 final.textDigest = try LocalStore.digest(text)
             } else { final.count = 0 }
             try store.requireSpace(audio:false)

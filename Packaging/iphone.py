@@ -59,7 +59,8 @@ def check_binary(data):
     require(platform == 2 and minimum == 17 << 16, "Expected iOS device, minimum 17.0")
     require(sdk >= minimum, "Bad device SDK")
     for marker in (b"-TinglanUITest", b"-TinglanModelUITest", b"TinglanEvidence/room.wav",
-                   b"/iPhoneSimulator.platform/", b"libXCTest", b"/XCTest.framework/"):
+                   b"-SyntheticLongMeeting", b"-HistoryNonce", b"-CorruptTestRecording", b"-TwoSyntheticInputs",
+                   b"-JapaneseRoom", b"-TagalogRoom", b"/iPhoneSimulator.platform/", b"libXCTest", b"/XCTest.framework/"):
         require(marker not in data, "Debug, test or simulator code in binary")
     return f"{sdk >> 16}.{(sdk >> 8) & 255}"
 

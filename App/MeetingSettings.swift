@@ -122,7 +122,7 @@ struct RetentionPanel: View {
                         Label("仅这一次",systemImage:"lock.shield").font(.headline)
                         Text("勾选的内容会在开会后写入本机受保护的草稿，意外退出后可能恢复。结束时可以取消任意一项，或选择不保存本次。")
                         Text("两项都关闭时，字幕只在内存暂存，可在结束时选择保存。原音无法事后补录。")
-                        Text("历史不上传，不随 iCloud 备份。删除 App 或更换签名后，历史可能无法找回。")
+                        Text("应用不上传或云同步。已请求 iOS 从备份排除会议及草稿，实际由系统决定。升级请沿用同一签名应用标识覆盖安装，卸载会丢失历史和模型。")
                     }.font(.subheadline).foregroundStyle(.secondary)
                 }.padding(20)
             }.background(Palette.canvas).navigationTitle("本次保存").navigationBarTitleDisplayMode(.inline)

@@ -114,7 +114,7 @@ struct HistoryPanel: View {
                 } else {
                     ScrollView {
                         LazyVStack(alignment:.leading,spacing:12) {
-                            Label("仅保存在这台 iPhone · 不上传或备份",systemImage:"lock.shield")
+                            Label("本机历史 · 应用不上传或云同步",systemImage:"lock.shield")
                                 .font(.footnote).foregroundStyle(.secondary).padding(.bottom,4)
                             ForEach(entries) { entry in
                                 Button { path.append(entry.id) } label: {

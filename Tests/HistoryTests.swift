@@ -83,6 +83,31 @@ final class HistoryTests: XCTestCase {
         }
         XCTAssertTrue(try shelf.library.list().isEmpty)
     }
+    func testDraftAndAtomicReplacementsRemainProtectedAndExcluded() async throws {
+        let shelf = TestShelf()
+        defer { shelf.clean() }
+        let draft = try shelf.draft(Retention(audio:true))
+        let folder = shelf.library.directory(draft.id)
+        func check(_ name:String) throws {
+            let file = folder.appendingPathComponent(name)
+            XCTAssertTrue(FileManager.default.fileExists(atPath:file.path))
+            #if os(iOS)
+            XCTAssertEqual(try file.resourceValues(forKeys:[.isExcludedFromBackupKey]).isExcludedFromBackup,true)
+            #if !targetEnvironment(simulator)
+            XCTAssertEqual(try FileManager.default.attributesOfItem(atPath:file.path)[.protectionKey] as? FileProtectionType,.complete)
+            #endif
+            #endif
+        }
+        try check("meeting.json")
+        try check("voice.wav")
+        draft.appendPCM([[Float](repeating:0.2,count:1024)],at:0)
+        draft.checkpoint()
+        let item = try await draft.save(title:"合成",frames:1024,keep:shelf.all,lateText:[shelf.row()])
+        XCTAssertEqual(try shelf.library.open(item.id).captions.count,1)
+        try check("meeting.json")
+        try check("captions.jsonl")
+        try check("voice.wav")
+    }
     func testDeselectAnAlreadyCapturedTrackRemovesBytes() async throws {
         let shelf = TestShelf()
         defer { shelf.clean() }
@@ -178,6 +203,7 @@ final class HistoryTests: XCTestCase {
         XCTAssertTrue(recovered.entry.partialAudio)
         XCTAssertTrue(recovered.canSeek(recovered.captions[0]))
         XCTAssertFalse(recovered.canSeek(recovered.captions[1]))
+        XCTAssertFalse(recovered.canSeek(shelf.row(2,start:31900)))
         XCTAssertFalse(recovered.warnings.isEmpty)
         space.update(20_000_000)
         let next = try start()
@@ -190,6 +216,40 @@ final class HistoryTests: XCTestCase {
         space.update(20_000_000)
         let saved = try await next.save(title:"重试",frames:1000,keep:Retention(audio:true))
         XCTAssertEqual(try store.open(saved.id).soundFrames,1000)
+    }
+    func testMissingTrackRequiresAnExplicitChoiceBeforeSaving() async throws {
+        let shelf = TestShelf()
+        defer { shelf.clean() }
+        for audio in [false,true] {
+            let draft = try shelf.draft()
+            if audio { draft.appendPCM([[Float](repeating:0.2,count:512)],at:0) }
+            else { draft.appendCaption(shelf.row()) }
+            do {
+                _ = try await draft.save(title:"",frames:512,keep:shelf.all)
+                XCTFail("Saved without all requested tracks")
+            } catch { XCTAssertEqual(error as? ArchiveError,audio ? .missingText : .missingSound) }
+            XCTAssertTrue(try shelf.library.open(draft.id).entry.unfinished)
+            let kept = Retention(text:!audio,audio:audio)
+            let saved = try await draft.save(title:"",frames:512,keep:kept)
+            XCTAssertEqual(try shelf.library.open(saved.id).entry.retained,kept)
+        }
+    }
+    func testLateTextIsAtomicAndCanBeRetriedAfterDiskPressure() async throws {
+        let shelf = TestShelf()
+        defer { shelf.clean() }
+        let space = TestSpace()
+        let store = MeetingLibrary(root:shelf.root,space:{ _ in space.bytes })
+        let draft = try MeetingDraft(store:store,plan:Retention(text:true),channels:1,pair:.chineseEnglish,created:Date())
+        let rows = (0..<605).map { shelf.row($0,start:$0*512) }
+        space.update(1_048_576)
+        do {
+            _ = try await draft.save(title:"",frames:605*512,keep:Retention(text:true),lateText:rows)
+            XCTFail("Ignored space needed for pending captions")
+        } catch { XCTAssertEqual(error as? ArchiveError,.full) }
+        XCTAssertTrue(try store.open(draft.id).captions.isEmpty)
+        space.update(20_000_000)
+        let saved = try await draft.save(title:"",frames:605*512,keep:Retention(text:true),lateText:rows)
+        XCTAssertEqual(try store.open(saved.id).captions,rows)
     }
     func testDiscontinuityNeverSplicesAndGapIsNotSeekable() async throws {
         let shelf = TestShelf()

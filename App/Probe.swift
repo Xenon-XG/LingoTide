@@ -55,6 +55,7 @@ struct ProbeScreen: View {
                             }
                             Text("\(Int(route.sampleRate)) Hz · \(route.clientChannels) 声道 · 试麦不转写")
                                 .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                                .accessibilityIdentifier("probe.rate")
                             Text(route.explanation).font(.subheadline).foregroundStyle(.secondary)
                             if route.sampleRate < 16000 {
                                 Notice(message:"当前输入为窄带音频。建议在安静处靠近耳麦，或切换到内建麦克风。")

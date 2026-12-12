@@ -270,7 +270,7 @@ struct AboutScreen: View {
                         RowTitle(icon:"waveform",title:"选择输入",detail:"中英、日英可以自动判断或锁定。菲英须指定语言，单路可暂停换向。分开输入前须分别试麦。")
                         RowTitle(icon:"captions.bubble",title:"看清字幕状态",detail:"临时字幕会随上下文修订。点按字幕可看原文、译文和复核提示。请核对金额、姓名和日期。")
                         RowTitle(icon:"person.2",title:"匿名编号",detail:"只在本场按声音相似度分组，可能合并或拆错。标注待核的编号仅供参考。多人同声时可能只收到较响的一人。")
-                        RowTitle(icon:"lock.shield",title:"保留在手机上",detail:"保存与录音默认关闭，可分别选择。录音须获同意，不含试麦和暂停。已选内容会写入本机草稿，意外中止可能留下部分。会后可回看、回听或连同原音删除。没有上传和 iCloud 备份。")
+                        RowTitle(icon:"lock.shield",title:"保留在手机上",detail:"保存与录音默认关闭，可分别选择。录音须获同意，不含试麦和暂停。已选内容会写入本机草稿，意外中止可能留下部分。会后可回看、回听或连同原音删除。应用不上传或云同步。已标记历史和草稿不备份，iOS 决定最终备份行为。升级请保留原安装。")
                     }
                     NavigationLink { CreditsScreen() } label: {
                         Label("模型来源与许可",systemImage:"doc.text").frame(minHeight:44)

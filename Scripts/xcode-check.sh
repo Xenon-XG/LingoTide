@@ -14,7 +14,7 @@ if [ "${1:-}" = --ci-step ]; then
   stage="$2"
   shift 2
   sim_name="Tinglan-validation-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-  case "$stage" in device|simulator|launch|core|ui|models|cleanup) ;; *) exit 2 ;; esac
+  case "$stage" in device|simulator|launch|core|ui|models|upgrade|cleanup) ;; *) exit 2 ;; esac
 fi
 pack="${1:-}"
 verify_pack() {
@@ -147,6 +147,21 @@ PY
   grep -E 'testSyntheticWaveThroughActualLocalModels.*passed' "$out/model-test.log" >/dev/null
   xcrun xcresulttool export attachments --path "$out/Models.xcresult" --output-path "$out/real-models"
 elif [ "$stage" = all ]; then
-  echo "No pack supplied. Skipped optional real-model UI test."
+  echo "No pack supplied. Skipped optional real-model UI and overwrite tests."
+fi
+if [ "$stage" = upgrade ] || { [ "$stage" = all ] && [ -n "$pack" ]; }; then
+  echo "Stage: verify saved tracks and models before same-ID install"
+  xcrun simctl terminate "$device" "$identifier" >/dev/null 2>&1 || true
+  python3 Scripts/check-overwrite.py before "$device" "$sim_name" "$identifier" "$out/only-synthetic.digest"
+  # Diagnostic simulator build 3 only. The released device IPA stays build 2.
+  # Rebuild from identical source, never uninstall or remove the app container.
+  sim+=(CURRENT_PROJECT_VERSION=3)
+  xcodebuild "${common[@]}" "${sim[@]}" build-for-testing 2>&1 | tee "$out/upgrade-build.log"
+  test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")" = 3
+  test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = "$identifier"
+  xcrun simctl install "$device" "$app"
+  python3 Scripts/check-overwrite.py after "$device" "$sim_name" "$identifier" "$out/only-synthetic.digest"
+  run_suite Upgrade TinglanUITests/TinglanUpgradeUITests upgrade.log 240
+  xcrun xcresulttool export attachments --path "$out/Upgrade.xcresult" --output-path "$out/after-overwrite"
 fi
 echo "See $out for build logs, XCTest results and synthetic-input screenshots."

@@ -35,7 +35,7 @@ jobs:
   simulator:
     if: github.repository == 'Xenon-XG/LingoTide' && github.repository_id == '1493782700' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/meeting-library-beta2')
     runs-on: macos-26
-    timeout-minutes: 52
+    timeout-minutes: 64
     env:
       WANT_MODELS: ${{ github.event_name == 'push' || inputs.models }}
     steps:
@@ -95,12 +95,17 @@ jobs:
         run: bash Scripts/xcode-check.sh --ci-step core >> "$RUNNER_TEMP/validation.log" 2>&1
       - name: Test first launch, meeting controls and error states with XCUITest
         if: "!cancelled() && steps.launch.outcome == 'success'"
-        timeout-minutes: 16
+        timeout-minutes: 21
         run: bash Scripts/xcode-check.sh --ci-step ui >> "$RUNNER_TEMP/validation.log" 2>&1
       - name: Test all six translation directions with real local models
+        id: models
         if: "!cancelled() && steps.launch.outcome == 'success' && steps.pack.outcome == 'success'"
         timeout-minutes: 15
         run: bash Scripts/xcode-check.sh --ci-step models "$RUNNER_TEMP/tinglan-models" >> "$RUNNER_TEMP/validation.log" 2>&1
+      - name: Install the same app ID over synthetic history and reopen it normally
+        if: "!cancelled() && steps.models.outcome == 'success'"
+        timeout-minutes: 14
+        run: bash Scripts/xcode-check.sh --ci-step upgrade >> "$RUNNER_TEMP/validation.log" 2>&1
       - name: Remove only the simulator created by this run
         if: always() && !cancelled()
         timeout-minutes: 2

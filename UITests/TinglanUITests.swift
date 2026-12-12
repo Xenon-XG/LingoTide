@@ -9,6 +9,22 @@ extension XCTestCase {
     }
 
 
+    func secondsShown(_ element:XCUIElement, file:StaticString = #filePath, line:UInt = #line) -> Int {
+        let label = element.label
+        let parts = label.split(separator:":").compactMap { Int($0) }
+        XCTAssertTrue((2...3).contains(parts.count),"Missing clock: \(label)",file:file,line:line)
+        return parts.reduce(0) { $0 * 60 + $1 }
+    }
+    func verifyBackTen(_ app:XCUIApplication, file:StaticString = #filePath, line:UInt = #line) {
+        let elapsed = app.descendants(matching:.any).matching(identifier:"history.elapsed").firstMatch
+        let before = secondsShown(elapsed,file:file,line:line)
+        XCTAssertGreaterThan(before,0,file:file,line:line)
+        let back = app.buttons.matching(identifier:"history.back10").firstMatch
+        waitEnabled(back,file:file,line:line)
+        back.tap()
+        XCTAssertEqual(secondsShown(elapsed,file:file,line:line),max(0,before-10),file:file,line:line)
+    }
+
     /// Use the same visible, full-width consent action as a participant.
     /// Never rely on a fixed point inside a localized system switch.
     func acknowledgeAndOpenProbe(_ app: XCUIApplication,
@@ -42,6 +58,10 @@ extension XCTestCase {
                          file: StaticString = #filePath, line: UInt = #line) {
         let alert = app.alerts.firstMatch
         guard alert.waitForExistence(timeout: 10) else {
+            let picture = XCTAttachment(screenshot:XCUIScreen.main.screenshot())
+            picture.name = "未呈现确认 · " + id
+            picture.lifetime = .keepAlways
+            add(picture)
             XCTFail("Confirmation not presented for \(id)", file: file, line: line)
             return
         }
@@ -286,11 +306,16 @@ extension TinglanUITests {
         progress.adjust(toNormalizedSliderPosition:0.64)
         XCTAssertNotEqual(elapsed.label,"00:00")
         capture("播放已暂停并拖动进度")
-        tap(app,"history.back10")
+        verifyBackTen(app)
+        // The clip duration depends on how long the simulator took to tap
+        // controls before saving. Return to the beginning before testing seek.
+        progress.adjust(toNormalizedSliderPosition:0)
         XCTAssertEqual(elapsed.label,"00:00")
         let target = app.descendants(matching:.any).matching(identifier:"history.jump").element(boundBy:1)
         XCTAssertTrue(target.waitForExistence(timeout:5))
-        if !target.isHittable { app.swipeUp() }
+        if !target.isHittable {
+            if target.frame.midY < app.frame.midY { app.swipeDown() } else { app.swipeUp() }
+        }
         target.tap()
         XCTAssertTrue(element(app,"history.pause").waitForExistence(timeout:5))
         XCTAssertNotEqual(elapsed.label,"00:00")

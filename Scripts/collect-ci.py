@@ -41,7 +41,7 @@ first_launch = work / "first-launch.png"
 if first_launch.is_file() and not first_launch.is_symlink() and first_launch.stat().st_size:
     shutil.copyfile(first_launch, out / "first-launch.png")
 
-for name, folder in [("Core", None), ("Tinglan", "screens"), ("Models", "real-models")]:
+for name, folder in [("Core", None), ("Tinglan", "screens"), ("Models", "real-models"), ("Upgrade", "after-overwrite")]:
     bundle = work / (name + ".xcresult")
     if not bundle.is_dir():
         continue
@@ -98,7 +98,14 @@ require("Core", "core.log", ["testInferenceHandoffCanOnlyBeTakenOnce",
                              "testPacedDualFixtureDeliversBothLanguages",
                              "testFullDiskPreflightFailThenPartialAudioAndRetry",
                              "testRecordedTimeAfterPauseAndDifferentSampleRateAndChannel",
-                             "test605FinalsSurviveLiveLimitAndReopenForBothSaveChoices"], 68)
+                             "test605FinalsSurviveLiveLimitAndReopenForBothSaveChoices",
+                             "testDefaultInstallNeverRequestsOptionalWeights",
+                             "testFilipinoRequiresExplicitLockAndCannotReuseStaleBinding",
+                             "testJapaneseSourceAndEnglishTargetAreSessionSpecific",
+                             "testMixedInstructionsKeepCodeNegationTimeAndNumberReviewable",
+                             "testMissingTrackRequiresAnExplicitChoiceBeforeSaving",
+                             "testLateTextIsAtomicAndCanBeRetriedAfterDiskPressure",
+                             "testDraftAndAtomicReplacementsRemainProtectedAndExcluded"], 78)
 require("Tinglan", "test.log", ["testFirstLaunchWithoutOverrides", "testMainEntryAndReview", "testMissingPackNeverStarts", "testDeniedMicrophone",
                                 "testDualRoutingAndBinding", "testLargeDynamicType",
                                 "testSaveRestartPlaySeekAndDeleteWithoutMicOrModels", "test605FinalsPersistAcrossTermination",
@@ -107,4 +114,8 @@ require("Tinglan", "test.log", ["testFirstLaunchWithoutOverrides", "testMainEntr
 if os.environ.get("WANT_MODELS") == "true":
     require("Models", "model-test.log", ["testSyntheticWaveThroughActualLocalModels",
         "testJapaneseAndEnglishRealModelsBothWays", "testTagalogToEnglishRealModels",
-        "testEnglishToTagalogRealModels"], 4)
+        "testEnglishToTagalogRealModels", "testSaveRealCaptionsAfterPauseAndReprobe"], 5)
+    require("Upgrade", "upgrade.log", ["testHistoryAndPlaybackSurviveInPlaceUpgrade"], 1)
+    if not all(any(line.startswith("Stage: " + stage + " same-ID install") for line in all_lines)
+               for stage in ["before", "after"]):
+        sys.exit("Missing model and track evidence from the overwrite test")

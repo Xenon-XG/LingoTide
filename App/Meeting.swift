@@ -134,6 +134,10 @@ struct MeetingScreen: View {
                     .accessibilityIdentifier("meeting.reading")
             }
             if let plan = room.plan,phase == .live {
+                if room.pair == .tagalogEnglish {
+                    Text("菲英试用 · 混说易漏词，请核对否定、批号和数字")
+                        .font(.caption).foregroundStyle(Palette.warm)
+                }
                 HStack(alignment:.center) {
                     Text(plan.summary).font(.caption).foregroundStyle(.secondary).lineLimit(3)
                     Spacer(minLength:4)
@@ -259,7 +263,8 @@ struct MeetingScreen: View {
                         Label("结束",systemImage:"stop.fill").font(.headline).foregroundStyle(.red)
                             .frame(minWidth:82,minHeight:56).padding(.horizontal,12)
                             .background(Color.red.opacity(0.09),in:RoundedRectangle(cornerRadius:18))
-                    }.accessibilityIdentifier("meeting.end")
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityIdentifier("meeting.end")
                 }
             }
         }
@@ -289,7 +294,7 @@ struct TranscriptCard: View {
                 Text(row.source.short+" → "+row.target.short).font(.caption.weight(.medium)).foregroundStyle(Palette.accent)
                 Text(row.stamp).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
-            if options.mode != .translation || row.translated == nil || row.flags.contains(.unit) || row.flags.contains(.date) || row.flags.contains(.language) {
+            if options.mode != .translation || row.translated == nil || !row.flags.isDisjoint(with:[.unit,.date,.language,.mixedScripts,.clock,.identifier,.negation]) || (row.flags.contains(.number) && row.flags.contains(.translation)) {
                 Text(original).font(.system(size:options.size.points*scale*(options.mode == .both ? 0.82 : 1)))
                     .foregroundStyle(options.mode == .both ? Color.secondary : .primary)
                     .lineSpacing(4).fixedSize(horizontal:false,vertical:true)
@@ -305,7 +310,8 @@ struct TranscriptCard: View {
                 }
             }
             if !row.flags.isEmpty {
-                let flags = ([Review.unit,.date,.overlap,.language] + Review.allCases.filter { ![.unit,.date,.overlap,.language].contains($0) }).filter(row.flags.contains)
+                let priority:[Review] = [.unit,.negation,.identifier,.clock,.date,.overlap,.language,.mixedScripts]
+                let flags = (priority + Review.allCases.filter { !priority.contains($0) }).filter(row.flags.contains)
                 HStack(spacing:6) {
                     Image(systemName:"exclamationmark.circle")
                     Text(flags.prefix(inHistory ? flags.count : 2).map(\.rawValue).joined(separator:" · ")+(!inHistory && flags.count > 2 ? " +\(flags.count-2)" : ""))

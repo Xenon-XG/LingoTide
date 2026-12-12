@@ -64,30 +64,46 @@ final class TestDevice: AudioDevice {
     // does not bypass the real on-disk model catalog or the inference stack.
     // Accept only the three fixed synthetic test clips, never arbitrary recordings.
     private func digital(_ path: URL) throws -> CaptureFeed {
-        let digest = try LocalStore.digest(path)
+        let flags = ProcessInfo.processInfo.arguments
+        // One real-model UI case opens a 16 kHz source, pauses, and re-probes
+        // a 48 kHz USB source. A live pass plays each phrase exactly once.
+        let swap = flags.contains("-TwoSyntheticInputs") && path.lastPathComponent == "room.wav"
+        let usb = swap && switches >= 3
+        let selected = usb ? path.deletingLastPathComponent().appendingPathComponent("japanese.wav") : path
+        let digest = try LocalStore.digest(selected)
+        let chinese = "16107d43f1971df18a4b28563091bb8151b0b4b3279b53f97f7c99bc800f4311"
         let japanese = "7431916c1d920ba255daf1615a8e3c755081717d493c77f2af3996b31dcb13dc"
-        guard ["16107d43f1971df18a4b28563091bb8151b0b4b3279b53f97f7c99bc800f4311",japanese,
-               "de97f82b0ab4f41701c96596724e3cd018318d6d9710a818ed0b85eb210f483d"].contains(digest)
-          else { throw LocalFailure.unsafeFile }
-        let clip = try PCM(path)
+        guard [chinese,japanese,"de97f82b0ab4f41701c96596724e3cd018318d6d9710a818ed0b85eb210f483d"].contains(digest),
+              !swap || digest == (usb ? japanese : chinese) else { throw LocalFailure.unsafeFile }
+        let clip = try PCM(selected)
         guard clip.rate == 16000,clip.channels.count == 1 else { throw LocalFailure.audio }
-        choices = [.init(id:"fixture-room",name:"合成会场",kind:.builtIn,channels:["Mono"])]
+        choices = usb ? [.init(id:"fixture-usb",name:"合成 USB",kind:.usb,channels:["Mono"])] :
+            [.init(id:"fixture-room",name:"合成会场",kind:.builtIn,channels:["Mono"])]
         canTryDual = false
-        let route = ActiveRoute(ports:choices,sampleRate:16000,hardwareChannels:1,clientChannels:1,
+        let ratio = usb ? 3 : 1
+        let route = ActiveRoute(ports:choices,sampleRate:Double(16000*ratio),hardwareChannels:1,clientChannels:1,
                                 dualMode:false,channelMapAccepted:false)
-        let ring = try CaptureRing(channels:1,capacity:64000)
+        let ring = try CaptureRing(channels:1,capacity:64000*ratio)
         let input = CaptureFeed(route:route,ring:ring)
         active = route
         feed = input
-        let excerpt = digest == japanese && ProcessInfo.processInfo.arguments.contains("-EnglishExcerpt")
-        let samples = excerpt ? Array(clip.channels[0].suffix(58744)) : clip.channels[0]
+        let excerpt = digest == japanese && (usb || flags.contains("-EnglishExcerpt"))
+        let mono = excerpt ? Array(clip.channels[0].suffix(58744)) : swap ? Array(clip.channels[0].prefix(35200)) : clip.channels[0]
+        let samples = usb ? mono.flatMap { [$0,$0,$0] } : mono
+        let chunk = 512*ratio
+        // Probe input can loop while the user chooses a channel. During a
+        // real-model meeting play the fixed sample once, then keep delivering
+        // silence on the same clock so the UI can be operated after the clip.
+        let once = switches.isMultiple(of:2)
         pulse = Task.detached(priority: .userInitiated) { [ring,samples] in
             let start = DispatchTime.now().uptimeNanoseconds
             var step: UInt64 = 0
             while !Task.isCancelled {
-                let from = Int(step%UInt64((samples.count+511)/512))*512
-                let to = min(from+512,samples.count)
-                var block = Array(samples[from..<to])
+                let blocks = UInt64((samples.count+chunk-1)/chunk)
+                let from = Int(step%blocks)*chunk
+                let to = min(from+chunk,samples.count)
+                var block = once && step >= blocks ? [Float](repeating:0,count:chunk) : Array(samples[from..<to])
+                if once && block.count < chunk { block += [Float](repeating:0,count:chunk-block.count) }
                 let n = block.count
                 block.withUnsafeMutableBufferPointer { p in
                     _ = ring.push([p.baseAddress!],channels:1,frames:n,stride:1)

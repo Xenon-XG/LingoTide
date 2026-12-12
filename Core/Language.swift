@@ -58,6 +58,9 @@ enum Review: String, CaseIterable, Codable, Sendable, Hashable {
     case leak = "疑似串音"
     case unit = "请核对金额或单位"
     case date = "请核对星期"
+    case negation = "请核对否定词"
+    case identifier = "请核对编号"
+    case clock = "请核对时间"
     case translation = "译文待核"
     case number = "请核对数字"
     case boundary = "分段处请核对"
@@ -97,6 +100,7 @@ struct Direction: Equatable, Sendable {
             if hypothesis.tokenScore < 0.84 || hypothesis.weakestScore < 0.46 ||
                 (source == .english && hypothesis.event != 24993) { flags.insert(.uncertain) }
             if DetailCheck.hasValues(text) { flags.insert(.number) }
+            flags.formUnion(TagalogText.review(text))
             let vocabulary = Set(words.map { $0.lowercased() })
             let filipino: Set<String> = ["ang","mga","sa","natin","tayo","muna","huwag","hindi","para","paki","pag","ng","hanggang"]
             let english: Set<String> = ["the","please","you","we","your","not","is","do","can","release","hold","hundred","cells","fifteen"]
@@ -129,12 +133,62 @@ struct Direction: Equatable, Sendable {
 }
 
 
+// A dedicated Filipino CTC emits lowercase words without punctuation.
+// Only the translation input is formatted. The displayed and journaled
+// transcript, including possible misrecognitions, always remains verbatim.
+enum TagalogText {
+    // "linggo" is either week or Sunday. Do not guess its meaning here.
+    static let days = ["lunes","martes","miyerkules","huwebes","biyernes","sabado"]
+    static func prepare(_ raw:String) -> String {
+        let text = raw.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !text.isEmpty else { return raw }
+        var value = ""
+        var token = ""
+        var question = false
+        func emit() {
+            guard !token.isEmpty else { return }
+            let lower = token.lowercased()
+            if lower == "ba" || lower == "bang" ||
+                value.isEmpty && ["sino","ano","kailan","nasaan","magkano","saan","bakit","alin","paano","ilan"].contains(lower) {
+                question = true
+            }
+            if let day = days.first(where: { lower == $0 || lower == "mag"+$0 || lower == "mag-"+$0 }) {
+                if lower != day { value += value.isEmpty ? "Mag " : "mag " }
+                value += day.capitalized
+            } else {
+                value += value.isEmpty ? token.prefix(1).uppercased()+String(token.dropFirst()) : token
+            }
+            token.removeAll(keepingCapacity:true)
+        }
+        for c in text {
+            if c.isLetter || c == "-" { token.append(c) }
+            else { emit(); value.append(c) }
+        }
+        emit()
+        if value.last?.isLetter == true || value.last?.isNumber == true { value += question ? "?" : "." }
+        return value
+    }
+    static func review(_ source:String) -> Set<Review> {
+        let words = Set(source.lowercased().split { !$0.isLetter })
+        var flags = Set<Review>()
+        let no:Set<Substring> = ["huwag","wag","hindi","wala","walang","not","never","don","doesn","isn","cannot","can’t","won"]
+        if !no.isDisjoint(with:words) || source.lowercased().contains("n't") { flags.insert(.negation) }
+        let time:Set<Substring> = ["alas","oras","medya","kalahati","hanggang","before","until","noon","midnight"]
+        if !time.isDisjoint(with:words) || source.contains(":") { flags.insert(.clock) }
+        let codes:Set<Substring> = ["lot","lote","batch","serial","sku"]
+        if !codes.isDisjoint(with:words) || source.split(whereSeparator:{ !$0.isLetter && !$0.isNumber }).contains(where:{
+            $0.contains(where:\.isLetter) && $0.contains(where:\.isNumber)
+        }) { flags.insert(.identifier) }
+        return flags
+    }
+}
+
 // Expand a short weekday for the translation tokenizer only. Keep the ASR
 // original untouched. Do not consume the 一 of "两周一次" / "每周一共".
 enum Weekdays {
     private static let names = ["monday","tuesday","wednesday","thursday","friday","saturday","sunday"]
     private static let han = Array("一二三四五六日")
-    private static let tl = ["lunes","martes","miyerkules","huwebes","biyernes","sabado","linggo"]
+    private static let tl = TagalogText.days
     private static let jp = ["月曜","火曜","水曜","木曜","金曜","土曜","日曜"]
     static func expand(_ text: String) -> String {
         var value = ""
@@ -159,7 +213,7 @@ enum Weekdays {
         let words = Set(value.split { !$0.isLetter }.map(String.init))
         var result = Set<Int>()
         for (i,ch) in han.enumerated() {
-            if (i < 6 && words.contains(tl[i])) || value.contains(jp[i]) || words.contains(names[i]) || words.contains(names[i]+"s") ||
+            if (i < tl.count && (words.contains(tl[i]) || words.contains("mag"+tl[i]))) || value.contains(jp[i]) || words.contains(names[i]) || words.contains(names[i]+"s") ||
                 value.contains("星期"+String(ch)) || value.contains("礼拜"+String(ch)) { result.insert(i) }
         }
         if value.contains("星期天") || value.contains("礼拜天") { result.insert(6) }
@@ -195,8 +249,9 @@ enum DetailCheck {
         if simpler.contains(where: { "零一二两三四五六七八九十百千万亿".contains($0) }) { return true }
         let words = simpler.lowercased().split { !$0.isLetter }
         let numbers: Set<Substring> = ["one","two","three","four","five","six","seven","eight","nine","ten",
-                                     "eleven","twelve","fifteen","hundred","thousand","million","billion"]
-        let tl:Set<Substring> = ["isa","isang","dalawa","dalawang","tatlo","tres","apat","lima","anim","pito","walo","siyam","sampu","daan","daan-daang","libo","milyon"]
+                                     "eleven","twelve","thirteen","fourteen","fifteen","sixteen","seventeen","eighteen","nineteen",
+                                     "twenty","thirty","forty","fifty","sixty","seventy","eighty","ninety","hundred","thousand","million","billion"]
+        let tl:Set<Substring> = ["isa","isang","dalawa","dalawang","tatlo","tres","apat","lima","anim","pito","walo","siyam","sampu","daan","isandaan","limampung","labinlima","libo","milyon","alas","sais","siyete","otso","diyes"]
         return words.contains(where: numbers.contains) || words.contains(where:tl.contains)
     }
     static func check(source: String, target: String) -> Set<Review> {
@@ -217,7 +272,7 @@ enum DetailCheck {
             String(s.precomposedStringWithCompatibilityMapping.unicodeScalars.filter(CharacterSet.decimalDigits.contains))
         }
         let before = digits(source), after = digits(target)
-        if !before.isEmpty && !after.isEmpty && before != after { issues.formUnion([.number,.translation]) }
+        if !before.isEmpty && before != after { issues.formUnion([.number,.translation]) }
         if hasValues(target) { issues.insert(.number) }
         let a = Set(source.lowercased().split { !$0.isLetter })
         let b = Set(target.lowercased().split { !$0.isLetter })
@@ -357,11 +412,12 @@ final class LocalInterpreter: Translating {
     }
     func translate(_ text: String, from: Language, beam: Int = 2) throws -> Translation {
         guard let pair = pairs[from] else { throw LocalFailure.translate }
-        var input = from == .chinese ? Weekdays.expand(text) : text
-        if from == .tagalog,let first = input.first {
-            input = first.uppercased()+String(input.dropFirst())
-            if input.last?.isLetter == true { input.append(".") }
+        let input = from == .chinese ? Weekdays.expand(text) : from == .tagalog ? TagalogText.prepare(text) : text
+        var result = try pair.run(input,beam:beam)
+        if from == .tagalog {
+            let words = Set(result.text.lowercased().split { !$0.isLetter }.map(String.init))
+            if !words.isDisjoint(with:TagalogText.days) { result.flags.formUnion([.date,.translation]) }
         }
-        return try pair.run(input,beam:beam)
+        return result
     }
 }

@@ -437,10 +437,9 @@ final class MeetingCoordinator {
             if draft == nil {
                 guard keep.text && !unsaved.isEmpty else { throw ArchiveError.empty }
                 draft = try newDraft(plan:Retention(text:true),channels:1)
-                for row in unsaved { draft?.appendCaption(row) }
             }
             guard let draft else { throw ArchiveError.unavailable }
-            let latest = !draft.plan.text && keep.text ? unsaved : []
+            let latest = !retention.text && keep.text ? unsaved : []
             let saved = try await draft.save(title:title,frames:offset,keep:keep,lateText:latest)
             self.draft = nil
             resetReview()

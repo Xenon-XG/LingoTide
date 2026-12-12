@@ -7,7 +7,7 @@ import Foundation
     let permission = Permission.granted
     var canTryDual = false
     private(set) var feed: CaptureFeed?
-    let route: ActiveRoute
+    var route: ActiveRoute
     var choices: [InputPort] { route.ports }
     var signal: ((DeviceSignal) -> Void)?
     init(_ input: PCM) {
@@ -47,20 +47,21 @@ private struct TimedResult: Encodable {
     let maxBacklog: Int, finalized: [TimedLine], cleared: Bool, optimized: Bool
 }
 extension ReplaySuite {
-    @MainActor public static func timed(_ args: [String]) async throws {
-        guard args.count == 4 else { throw LocalFailure.notPrepared }
-        let catalog = try ModelCatalog.load(URL(fileURLWithPath:args[0]))
+    @MainActor public static func timed(_ args:[String],pairID:String = "zh-en",lock:String? = nil) async throws {
+        guard args.count == 4,let pair = MeetingPair(rawValue:pairID) else { throw LocalFailure.notPrepared }
+        let catalog = try ModelCatalog.load(URL(fileURLWithPath:args[0])).selected(pair)
         let folder = URL(fileURLWithPath:args[1])
         let file = URL(fileURLWithPath:args[3])
         let pcm = try PCM(file)
         let device = Pacer(pcm)
-        let controller = MeetingCoordinator(device:device) {
+        let controller = MeetingCoordinator(pairDevice:device,library:nil) { selected in
             try await Task.detached(priority:.userInitiated) {
                 let store = LocalStore(root:folder,catalog:catalog)
                 for a in catalog.assets { try store.validate(folder.appendingPathComponent(a.file),a) }
-                return try InferenceStack(directory:folder)
+                return try InferenceStack(directory:folder,pair:selected)
             }.value
         }
+        controller.selectPair(pair)
         controller.setInstalled(true)
         controller.setConsent(true)
         controller.probe()
@@ -71,7 +72,13 @@ extension ReplaySuite {
             frame[i] = sample
             for _ in 0..<14 { try device.deliver(frame); controller.tickPreview() }
         }
-        if pcm.channels.count == 2 { controller.choice = .separate(chinese:0,english:1) }
+        if pcm.channels.count == 2 && lock == nil { controller.choice = .separate(chinese:0,english:1) }
+        else if let lock {
+            guard pcm.channels.count == 1, let language = pair.languages.first(where: { $0.tag == lock }) else {
+                throw LocalFailure.notPrepared
+            }
+            controller.choice = .single(lane:0,lock:language)
+        }
         let loadStart = now()
         controller.begin()
         while controller.state.phase == .loading && now()-loadStart < 90 {
@@ -122,6 +129,127 @@ extension ReplaySuite {
         writer.outputFormatting=[.sortedKeys,.prettyPrinted]
         try writer.encode(record).write(to:URL(fileURLWithPath:args[2]),options:.atomic)
         print(record.fixture,"visible",record.finalized.count,"closed",record.cleared,"seconds",record.wall,"maxQueue",record.maxBacklog)
+    }
+}
+#endif
+
+#if SWIFT_PACKAGE
+extension ReplaySuite {
+    // CLI-only, fixed synthetic sources. Run by Scripts/check-history.py in
+    // two separate processes using a fresh, disposable test library.
+    @MainActor public static func verifyHistory(_ args:[String]) async throws {
+        guard args.count == 5, ["write","open"].contains(args[0]) else { throw LocalFailure.notPrepared }
+        let snapshot = URL(fileURLWithPath:args[1],isDirectory:true)
+        guard snapshot.lastPathComponent.hasPrefix("TinglanAudit-") else { throw LocalFailure.unsafeFile }
+        let store = MeetingLibrary(root:snapshot.appendingPathComponent("TinglanHistory",isDirectory:true))
+        let catalog = try ModelCatalog.load(URL(fileURLWithPath:args[2]))
+        let folder = URL(fileURLWithPath:args[3],isDirectory:true)
+        let fixtures = URL(fileURLWithPath:args[4],isDirectory:true)
+        let room = fixtures.appendingPathComponent("room.wav")
+        let languages = fixtures.appendingPathComponent("japanese.wav")
+        guard try LocalStore.digest(room) == "16107d43f1971df18a4b28563091bb8151b0b4b3279b53f97f7c99bc800f4311",
+              try LocalStore.digest(languages) == "7431916c1d920ba255daf1615a8e3c755081717d493c77f2af3996b31dcb13dc" else {
+            throw LocalFailure.unsafeFile
+        }
+        let models = LocalStore(root:folder,catalog:catalog)
+        for asset in catalog.assets { try models.validate(folder.appendingPathComponent(asset.file),asset) }
+        if args[0] == "open" {
+            let records = try store.list()
+            guard records.count == 2, let saved = records.first(where:{ $0.retained.audio }),
+                  let stress = records.first(where:{ !$0.retained.audio }) else { throw ArchiveError.corrupt }
+            let longMeeting = try store.open(stress.id)
+            guard longMeeting.captions.count == 605,longMeeting.captions.first?.translated == "Final 1",
+                  longMeeting.captions.last?.original == "定稿 605",longMeeting.sound == nil,
+                  longMeeting.warnings.isEmpty else { throw ArchiveError.corrupt }
+            let history = try store.open(saved.id)
+            print("recorded_frames",history.soundFrames,"final_count",history.captions.count,"warnings",history.warnings.count)
+            guard let voice = history.sound,history.warnings.isEmpty,history.captions.count == 2 else { throw ArchiveError.corrupt }
+            let recorded = try PCM(voice)
+            guard recorded.rate == 16000,recorded.channels.count == 1,
+                  recorded.channels[0].count == saved.audioFrames,(93_900...95_500).contains(saved.audioFrames)
+            else { throw ArchiveError.corrupt }
+            let model = try LocalAcoustics(at:folder)
+            for (i,caption) in history.captions.enumerated() {
+                let expected = i == 0 ? "早上" : "report"
+                let translation = i == 0 ? "morning" : "报告"
+                print("offset",caption.start,"duration",caption.end-caption.start,"matched_lane",caption.lane)
+                guard history.canSeek(caption),caption.lane == i,caption.end <= saved.audioFrames,
+                      i == 0 ? caption.start < 16_000 : (35_000...44_000).contains(caption.start),
+                      caption.original.lowercased().contains(expected),
+                      caption.translated?.lowercased().contains(translation) == true else { throw ArchiveError.corrupt }
+                let track = Array(recorded.channels[0][caption.start..<caption.end])
+                let repeated = try model.transcribe(track,lock:caption.source)
+                print("seek",caption.start,"lane",caption.lane,"source",caption.original,
+                      "translation",caption.translated ?? "","decoded_from_wav",repeated.text)
+                guard repeated.text.lowercased().contains(expected) else { throw ArchiveError.corrupt }
+            }
+            try store.delete(saved.id)
+            try store.delete(stress.id)
+            guard try store.list().isEmpty else { throw ArchiveError.remove }
+            print("Verified 605 finals including first and last, both audio seeks, and cascading deletion.")
+            return
+        }
+        guard try store.list().isEmpty else { throw LocalFailure.unsafeFile }
+        let source = try PCM(room)
+        let first = Array(source.channels[0].prefix(35200))
+        let second = try PCM(languages).channels[0].suffix(58744).flatMap { [$0,$0,$0] }
+        let device = Pacer(source)
+        device.route = ActiveRoute(ports:[.init(id:"synth-a",name:"合成输入",kind:.builtIn,channels:["M"])],
+            sampleRate:16000,hardwareChannels:1,clientChannels:1,dualMode:false,channelMapAccepted:false)
+        let controller = MeetingCoordinator(device:device,library:store) { try InferenceStack(directory:folder) }
+        let retention = Retention(text:true,audio:true)
+        controller.setInstalled(true)
+        controller.setRetention(retention)
+        controller.setConsent(true)
+        func wait(_ target:Phase) async throws {
+            let until = now()+40
+            while controller.state.phase != target && now()<until { try await Task.sleep(nanoseconds:15_000_000) }
+            guard controller.state.phase == target else { throw LocalFailure.timeOut }
+        }
+        for (i,samples) in [first,second].enumerated() {
+            if i == 1 {
+                // More than a second of wall time, no samples recorded.
+                try await Task.sleep(nanoseconds:1_600_000_000)
+                device.route = ActiveRoute(ports:[.init(id:"synth-b",name:"合成 USB",kind:.usb,channels:["ignore","speech"])],
+                    sampleRate:48000,hardwareChannels:2,clientChannels:2,dualMode:false,channelMapAccepted:true)
+            }
+            let n = i+1
+            controller.probe(InputRequest(preferredPort:device.route.ports.first?.id))
+            try device.deliver(Array(repeating:[Float](repeating:0.1,count:1024),count:n))
+            controller.tickPreview()
+            controller.choice = .single(lane:i,lock:i == 0 ? .chinese : .english)
+            guard controller.validPlan != nil else { throw LocalFailure.notPrepared }
+            controller.begin()
+            try await wait(.live)
+            let chunk = Int(device.route.sampleRate*0.032)
+            let began = now()
+            for index in stride(from:0,to:samples.count,by:chunk) {
+                let end = min(samples.count,index+chunk)
+                let remaining = began + Double(end)/device.route.sampleRate-now()
+                if remaining > 0 { try await Task.sleep(nanoseconds:UInt64(remaining*1e9)) }
+                let signal = Array(samples[index..<end])
+                let ignore = [Float](repeating:0,count:signal.count)
+                try device.deliver(i == 0 ? [signal] : [ignore,signal])
+            }
+            if i == 0 {
+                controller.pause()
+                try await wait(.paused)
+                guard !controller.isRecording else { throw LocalFailure.audio }
+            } else {
+                controller.finish()
+                try await wait(.review)
+            }
+        }
+        guard await controller.save(title:"双语合成定位",keep:retention) else { throw ArchiveError.unavailable }
+        let long = try MeetingDraft(store:store,plan:Retention(text:true),channels:1,pair:.chineseEnglish,created:Date())
+        for i in 1...605 {
+            long.appendCaption(Caption(id:UUID(),lane:0,start:i*16000,end:i*16000+8000,source:.chinese,speaker:1,
+                original:"定稿 \(i)",final:true,translated:"Final \(i)",flags:[],waiting:false))
+        }
+        _ = try await long.save(title:"605 条合成定稿",frames:606*16000,keep:Retention(text:true))
+        try Data("ready".utf8).write(to:snapshot.appendingPathComponent("complete"),options:.atomic)
+        // The parent terminates this child once both atomic saves are complete.
+        try await Task.sleep(nanoseconds:90_000_000_000)
     }
 }
 #endif
