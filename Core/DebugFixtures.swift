@@ -24,6 +24,7 @@ final class TestDevice: AudioDevice {
     init(permission: Permission = .granted) {
         self.permission = ProcessInfo.processInfo.arguments.contains("-DenyMicrophone") ? .denied : permission
     }
+    deinit { pulse?.cancel() }
     func requestPermission() async -> Permission {
         permission = nextPermission
         return permission
@@ -43,11 +44,14 @@ final class TestDevice: AudioDevice {
         active = route
         feed = input
         if automated {
-            pulse = Task { [weak self] in
+            // Match a microphone tap: a busy main actor (alert, screenshot,
+            // accessibility query) must not stop the synthetic sample clock.
+            // Capture only this session's ring, never the next open device.
+            pulse = Task.detached(priority: .userInitiated) { [input] in
                 var frame = 0
                 while !Task.isCancelled {
                     let part = frame%116
-                    self?.push(part<43 ? 0 : part>=58 && part<101 ? n-1 : -1)
+                    Self.send(part<43 ? 0 : part>=58 && part<101 ? n-1 : -1, to: input)
                     frame += 1
                     do { try await Task.sleep(nanoseconds:32_000_000) } catch { break }
                 }
@@ -71,10 +75,9 @@ final class TestDevice: AudioDevice {
         let input = CaptureFeed(route:route,ring:ring)
         active = route
         feed = input
-        pulse = Task {
+        pulse = Task.detached(priority: .userInitiated) { [ring, samples = clip.channels[0]] in
             let start = DispatchTime.now().uptimeNanoseconds
             var step: UInt64 = 0
-            let samples = clip.channels[0]
             while !Task.isCancelled {
                 let from = Int(step%UInt64((samples.count+511)/512))*512
                 let to = min(from+512,samples.count)
@@ -95,6 +98,9 @@ final class TestDevice: AudioDevice {
     }
     func push(_ index: Int) {
         guard let feed else { return }
+        Self.send(index, to: feed)
+    }
+    private nonisolated static func send(_ index: Int, to feed: CaptureFeed) {
         var a = [Float](repeating:0,count:512), b = a
         if index == 0 { a = (0..<512).map { 0.09*sin(Float($0)*0.154) } }
         if index == 1 { b = (0..<512).map { 0.10*sin(Float($0)*0.220) } }
@@ -120,7 +126,7 @@ enum TestModels {
     }
     private final class Voice: AcousticRecognizing {
         func transcribe(_ samples: [Float],lock: Language?) throws -> Hypothesis {
-            if lock == .english { return Hypothesis(text:"The meeting starts at three.",detected:.english) }
+            if lock == .english { return Hypothesis(text:"Please send the report.",detected:.english) }
             return Hypothesis(text:"会议下午三点开始。",detected:.chinese)
         }
         func embedding(_ samples: [Float]) throws -> [Float] {
@@ -129,7 +135,7 @@ enum TestModels {
     }
     private final class Bilingual: Translating {
         func translate(_ text: String,from language: Language,beam: Int) throws -> Translation {
-            Translation(text:language == .chinese ? "The meeting starts at three." : "会议下午三点开始。")
+            Translation(text:language == .chinese ? "The meeting starts at three." : "请发送报告。")
         }
     }
     static func stack() -> InferenceStack { InferenceStack(acoustic:Voice(),interpreter:Bilingual(),detector:{ Gate() }) }

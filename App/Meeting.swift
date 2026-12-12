@@ -93,7 +93,7 @@ struct MeetingScreen: View {
             }
             if let alert = room.notice, alert != room.state.cause?.message {
                 HStack(alignment:.top,spacing:0) {
-                    Notice(message:alert)
+                    Notice(message:alert).accessibilityIdentifier("meeting.notice")
                     Button { room.clearNotice() } label: { Image(systemName:"xmark").frame(width:44,height:44) }
                         .accessibilityLabel("关闭提示")
                 }.padding(.horizontal,16)

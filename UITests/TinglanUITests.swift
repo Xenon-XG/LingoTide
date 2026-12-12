@@ -157,10 +157,23 @@ final class TinglanUITests: XCTestCase {
         app.swipeUp()
         capture("09 双设备")
         tap(app,"probe.start")
-        XCTAssertTrue(element(app,"caption.final").waitForExistence(timeout:9))
-        let secondCard = app.descendants(matching: .any).matching(identifier: "caption.final").element(boundBy: 1)
-        XCTAssertTrue(secondCard.waitForExistence(timeout: 12))
+        // Each lane has its own sentence. An offscreen cell or a repeated
+        // first-language caption cannot count as a second-language result.
+        let cards = app.descendants(matching: .any)
+        func finalized(_ original: String, _ translation: String) -> XCUIElement {
+            cards.matching(NSPredicate(
+                format: "identifier == %@ AND label CONTAINS %@ AND label CONTAINS %@",
+                "caption.final", original, translation)).firstMatch
+        }
+        let first = finalized("会议下午三点开始", "The meeting starts at three")
+        let second = finalized("Please send the report", "请发送报告")
+        let heardChinese = first.waitForExistence(timeout: 12)
+        let heardEnglish = second.waitForExistence(timeout: 12)
         capture("10 双路字幕")
+        XCTAssertTrue(heardChinese, "Missing Chinese input and its English translation")
+        XCTAssertTrue(heardEnglish, "Missing English input and its Chinese translation")
+        XCTAssertTrue(element(app, "meeting.pause").exists)
+        XCTAssertFalse(element(app, "meeting.notice").exists)
     }
     func testLargeDynamicType() {
         let app = launch(["-UIPreferredContentSizeCategoryName","UICTContentSizeCategoryAccessibilityXL"])

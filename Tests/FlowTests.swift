@@ -53,6 +53,29 @@ import Foundation
         XCTAssertEqual(data.count,1)
         XCTAssertGreaterThanOrEqual(data[0].count,512)
     }
+    func testStalledMainActorDuringReplay() async throws {
+        let d = TestDevice()
+        let room = prepared(d)
+        defer { d.close() }
+        d.automated = true
+        d.sampleFile = URL(fileURLWithPath:#filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Verification/Fixtures/room.wav")
+        room.probe()
+        for _ in 0..<100 {
+            if room.validPlan != nil { break }
+            try await Task.sleep(nanoseconds:20_000_000)
+        }
+        XCTAssertNotNil(room.validPlan)
+        room.begin()
+        try await until(room,.live)
+        try await Task.sleep(nanoseconds:500_000_000)
+        // Simulate the main actor stalled while the audio consumer is free.
+        _ = DispatchSemaphore(value: 0).wait(timeout: .now() + 2.8)
+        try await Task.sleep(nanoseconds:500_000_000)
+        XCTAssertEqual(room.state.phase,.live)
+        XCTAssertNil(room.notice)
+        room.finish()
+        try await until(room,.review)
+    }
     #endif
     func testInferenceHandoffCanOnlyBeTakenOnce() async {
         let handoff = InferenceHandoff(TestModels.stack())
@@ -285,6 +308,31 @@ import Foundation
         try await Task.sleep(nanoseconds:80_000_000)
         XCTAssertEqual(room.state.phase,.preparation)
         XCTAssertEqual(d.switches,1)
+        XCTAssertNil(d.feed)
+    }
+    func testPacedDualFixtureDeliversBothLanguages() async throws {
+        let d = TestDevice()
+        let room = prepared(d)
+        defer { d.close() }
+        room.probe(.init(dual:true))
+        for i in [0,1] { for _ in 0..<10 { d.push(i); room.tickPreview() } }
+        room.choice = .separate(chinese:0,english:1)
+        XCTAssertNotNil(room.validPlan)
+        d.automated = true
+        room.begin()
+        try await until(room,.live)
+        for _ in 0..<120 {
+            if room.state.phase != .live || room.captions.rows.filter({ $0.final && !$0.waiting }).count >= 2 { break }
+            try await Task.sleep(nanoseconds:100_000_000)
+        }
+        XCTAssertEqual(room.state.phase,.live)
+        XCTAssertNil(room.notice)
+        let rows = room.captions.rows.filter { $0.final && !$0.waiting }.prefix(2)
+        XCTAssertEqual(rows.map(\.lane),[0,1])
+        XCTAssertEqual(rows.map(\.source),[.chinese,.english])
+        XCTAssertEqual(rows.compactMap(\.translated),["The meeting starts at three.","请发送报告。"])
+        room.finish()
+        try await until(room,.review)
         XCTAssertNil(d.feed)
     }
     func testIndependentInputMappingIsActuallyUsed() async throws {
