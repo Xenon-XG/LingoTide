@@ -57,6 +57,7 @@ struct Home: View {
                     .padding(.horizontal,4)
             }.padding(.horizontal,20).padding(.top,8).padding(.bottom,24)
         }
+        .clipped()
         .safeAreaInset(edge:.bottom,spacing:0) {
             BottomBar {
                 if !usable {
@@ -185,18 +186,22 @@ struct PackScreen: View {
                     }
                 }.padding(20)
             }.background(Palette.canvas).navigationTitle("离线模型").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement:.confirmationAction) { Button("完成") { dismiss() } } }
+                .toolbar { ToolbarItem(placement:.confirmationAction) {
+                    Button("完成") { dismiss() }.accessibilityIdentifier("pack.done")
+                } }
                 .fileImporter(isPresented:$importing,allowedContentTypes:[.folder]) { result in
                     if case .success(let url) = result { pack.execute(.folder(url)) }
                     else { pack.failedImport() }
                 }
-                .confirmationDialog("删除语音、说话人及中英翻译模型？",isPresented:$confirmErase,titleVisibility:.visible) {
+                .alert("删除语音、说话人及中英翻译模型？",isPresented:$confirmErase) {
                     Button("删除所有模型",role:.destructive) { pack.execute(.erase) }
                     Button("取消",role:.cancel) {}
                 } message: { Text("下次开会前需要重新下载或导入。") }
-                .confirmationDialog("从公开模型站点下载？",isPresented:$confirmDownload,titleVisibility:.visible) {
+                .alert("从公开模型站点下载？",isPresented:$confirmDownload) {
                     Button("确认下载") { pack.execute(.fetch) }
+                        .accessibilityIdentifier("pack.confirmDownload")
                     Button("取消",role:.cancel) {}
+                        .accessibilityIdentifier("pack.cancelDownload")
                 } message: {
                     Text("将下载约 \(megabytes(pack.total-pack.installed))，可能使用蜂窝数据。请先查看模型来源与许可。")
                 }

@@ -1,25 +1,65 @@
 #!/bin/bash
-# Optional argument: directory of the 13 verified files, directly under it.
-# Builds the native app and tests on a NEW temporary simulator only.
+# Run locally with an optional directory containing the 13 pinned model files.
+# Hosted CI runs the very same stages separately to bound hangs and keep results.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [ "$(uname -s)" != Darwin ] || ! command -v xcodebuild >/dev/null; then
   echo "SKIP: Apple Xcode 26.2+ and iOS Simulator require a Mac. No iOS build or screenshots produced." >&2
   exit 77
 fi
+stage=all
+sim_name="Tinglan-validation-$$"
+if [ "${1:-}" = --ci-step ]; then
+  test "${GITHUB_ACTIONS:-}" = true && test "${RUNNER_ENVIRONMENT:-}" = github-hosted || exit 2
+  stage="$2"
+  shift 2
+  sim_name="Tinglan-validation-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+  case "$stage" in device|simulator|launch|core|ui|models|cleanup) ;; *) exit 2 ;; esac
+fi
 pack="${1:-}"
-if [ -n "$pack" ]; then
+verify_pack() {
   python3 Scripts/models.py "$pack" --verify
   test "$(shasum -a 256 Verification/Fixtures/room.wav | cut -d ' ' -f 1)" = 16107d43f1971df18a4b28563091bb8151b0b4b3279b53f97f7c99bc800f4311
+}
+if [ "$stage" = all ] && [ -n "$pack" ]; then verify_pack; fi
+
+cleanup_simulator() {
+  # Check both UUID and the per-run name before touching a simulator.
+  if [ -z "${device:-}" ]; then return; fi
+  if ! xcrun simctl list devices -j | python3 -c '
+import json, sys
+all_devices = json.load(sys.stdin)["devices"].values()
+owned = any(d["udid"] == sys.argv[1] and d["name"] == sys.argv[2] for group in all_devices for d in group)
+sys.exit(0 if owned else 1)' "$device" "$sim_name"; then
+    echo "SKIP: disposable simulator no longer present or ownership check failed." >&2
+    return
+  fi
+  xcrun simctl shutdown "$device" >/dev/null 2>&1 || true
+  xcrun simctl delete "$device" >/dev/null
+}
+device=""
+if [ "$stage" != all ]; then device="${TINGLAN_SIM_ID:-}"; fi
+if [ "$stage" = cleanup ]; then cleanup_simulator; exit 0; fi
+
+if [ "$stage" = all ] || [ "$stage" = device ]; then
+  xcodebuild -version
+  xcrun --sdk iphoneos --show-sdk-version
+  mkdir -p Verification
+  out="$(mktemp -d "$PWD/Verification/Xcode-XXXXXXXX")"
+  echo "Results in $out"
+  if [ "$stage" != all ]; then echo "TINGLAN_OUT=$out" >> "$GITHUB_ENV"; fi
+else
+  out="${TINGLAN_OUT:?No Xcode result directory}"
+  [[ "$out" == "$PWD"/Verification/Xcode-* && -d "$out" ]] || exit 2
 fi
-xcodebuild -version
-xcrun --sdk iphoneos --show-sdk-version
-mkdir -p Verification
-out="$(mktemp -d "$PWD/Verification/Xcode-XXXXXXXX")"
-echo "Results in $out"
 common=(-project Tinglan.xcodeproj -scheme Tinglan -derivedDataPath "$out/DerivedData" -disableAutomaticPackageResolution)
-xcodebuild "${common[@]}" -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$out/device-build.log"
-# Use installed runtime metadata. Never reinstall over any existing simulator.
+if [ "$stage" = all ] || [ "$stage" = device ]; then
+  echo "Stage: unsigned device build"
+  xcodebuild "${common[@]}" -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$out/device-build.log"
+  if [ "$stage" != all ]; then exit 0; fi
+fi
+if [ "$stage" = all ] || [ "$stage" = simulator ]; then
+  echo "Stage: create temporary simulator"
 runtime_info="$(xcrun simctl list -j | python3 -c '
 import json,sys
 db=json.load(sys.stdin)
@@ -36,22 +76,56 @@ for r in sorted(runtimes,key=lambda r:tuple(map(int,r["version"].split("."))),re
 if [ -z "$runtime_info" ]; then echo "SKIP: no compatible iPhone simulator runtime. Device build finished." >&2; exit 77; fi
 read -r runtime phone <<< "$runtime_info"
 echo "Simulator: $runtime / $phone"
-device="$(xcrun simctl create "Tinglan-validation-$$" "$phone" "$runtime")"
-cleanup_simulator() {
-  xcrun simctl shutdown "$device" >/dev/null 2>&1 || true
-  xcrun simctl delete "$device" >/dev/null 2>&1 || true
-}
-trap cleanup_simulator EXIT
-xcrun simctl boot "$device"
-xcrun simctl bootstatus "$device" -b
+  device="$(xcrun simctl create "$sim_name" "$phone" "$runtime")"
+  if [ "$stage" = all ]; then
+    trap cleanup_simulator EXIT
+  else
+    echo "TINGLAN_SIM_ID=$device" >> "$GITHUB_ENV"
+  fi
+  xcrun simctl boot "$device"
+fi
+test -n "$device"
 sim=(-configuration Debug -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO)
-xcodebuild "${common[@]}" "${sim[@]}" -resultBundlePath "$out/Tinglan.xcresult" \
-  -skip-testing:TinglanUITests/TinglanModelUITests test 2>&1 | tee "$out/test.log"
-xcrun xcresulttool export attachments --path "$out/Tinglan.xcresult" --output-path "$out/screens"
-if [ -n "$pack" ]; then
-  app="$out/DerivedData/Build/Products/Debug-iphonesimulator/Tinglan.app"
-  identifier="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")"
+app="$out/DerivedData/Build/Products/Debug-iphonesimulator/Tinglan.app"
+if [ "$stage" = all ] || [ "$stage" = simulator ]; then
+  echo "Stage: build app and tests for simulator"
+  xcodebuild "${common[@]}" "${sim[@]}" build-for-testing 2>&1 | tee "$out/sim-build.log"
+  test -d "$app"
+  if [ "$stage" != all ]; then exit 0; fi
+fi
+
+identifier="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")"
+if [ "$stage" = all ] || [ "$stage" = launch ]; then
+  echo "Stage: wait for iOS and install app"
+  xcrun simctl bootstatus "$device" -b
   xcrun simctl install "$device" "$app"
+  echo "Stage: normal launch without test overrides"
+  xcrun simctl launch "$device" "$identifier"
+  # Keep the clean simulator open long enough to render the initial view.
+  sleep 6
+  xcrun simctl io "$device" screenshot --type=png "$out/first-launch.png"
+  test -s "$out/first-launch.png"
+  xcrun simctl terminate "$device" "$identifier"
+  echo "Stage: normal launch captured"
+fi
+run_suite() {
+  local suite="$1" selection="$2" log="$3" allowance="$4"
+  echo "Stage: test $suite"
+  xcodebuild "${common[@]}" "${sim[@]}" -resultBundlePath "$out/$suite.xcresult" \
+    -test-timeouts-enabled YES -default-test-execution-time-allowance "$allowance" \
+    -maximum-test-execution-time-allowance "$allowance" \
+    "-only-testing:$selection" test-without-building 2>&1 | tee "$out/$log"
+}
+if [ "$stage" = all ] || [ "$stage" = core ]; then
+  run_suite Core TinglanTests core.log 120
+fi
+if [ "$stage" = all ] || [ "$stage" = ui ]; then
+  run_suite Tinglan TinglanUITests/TinglanUITests test.log 180
+  xcrun xcresulttool export attachments --path "$out/Tinglan.xcresult" --output-path "$out/screens"
+fi
+if [ "$stage" = models ] || { [ "$stage" = all ] && [ -n "$pack" ]; }; then
+  if [ "$stage" = models ]; then verify_pack; fi
+  echo "Stage: stage synthetic clip and verified model pack"
   data="$(xcrun simctl get_app_container "$device" "$identifier" data)"
   test -n "$data" && test -d "$data" || exit 1
   support="$data/Library/Application Support"
@@ -63,11 +137,10 @@ from pathlib import Path
 for row in json.loads(Path("Resources/Models.json").read_text())["assets"]:
     shutil.copyfile(Path(sys.argv[1])/row["file"],Path(sys.argv[2])/row["file"])
 PY
-  xcodebuild "${common[@]}" "${sim[@]}" -resultBundlePath "$out/Models.xcresult" \
-    -only-testing:TinglanUITests/TinglanModelUITests test-without-building 2>&1 | tee "$out/model-test.log"
+  run_suite Models TinglanUITests/TinglanModelUITests model-test.log 300
   grep -E 'testSyntheticWaveThroughActualLocalModels.*passed' "$out/model-test.log" >/dev/null
   xcrun xcresulttool export attachments --path "$out/Models.xcresult" --output-path "$out/real-models"
-else
+elif [ "$stage" = all ]; then
   echo "No pack supplied. Skipped optional real-model UI test."
 fi
 echo "See $out for build logs, XCTest results and synthetic-input screenshots."

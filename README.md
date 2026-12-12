@@ -34,7 +34,7 @@ python3 Scripts/models.py "$HOME/TinglanModels" --verify
 
 ## 复现测试
 
-先准备 iOS 运行库。第一条命令在无签名设备构建后创建临时模拟器，执行单元测试和五个界面流程。第二条在此基础上额外检查合成音频经过真实本地模型后显示的两个翻译方向。任选其一。
+先准备 iOS 运行库。第一条命令先做无签名设备构建，再在全新模拟器上安装应用、不带测试参数启动并截图，随后执行单元测试和六个界面流程。第二条在此基础上额外检查合成音频经过真实本地模型后显示的两个翻译方向。任选其一。
 
 ```bash
 bash Scripts/xcode-check.sh
@@ -43,7 +43,7 @@ bash Scripts/xcode-check.sh "$HOME/TinglanModels"
 
 脚本自动移除自己创建的模拟器，结果留在 `Verification/Xcode-*`。需要单独在 macOS 或 Linux x86_64 上跑核心逻辑时，可用 Swift 工具链执行 `python3 Scripts/bootstrap.py host` 和 `swift test --disable-swift-testing`。Linux 需安装 OpenSSL 开发包。
 
-[GitHub Actions](https://github.com/Xenon-XG/LingoTide/actions/workflows/ios-validation.yml) 使用临时环境，仅保留版本、经过筛选的诊断、测试汇总和合成输入截图三天。模拟器中的权限、蓝牙、插拔和双路使用受控输入。实际收音、物理双麦、真机飞行模式、能耗、签名和安装均需另行验证。
+[GitHub Actions](https://github.com/Xenon-XG/LingoTide/actions/workflows/ios-validation.yml) 使用临时环境，将版本、经过筛选的诊断、测试汇总、首次启动和合成输入截图作为构建产物保留三天。模拟器中的权限、蓝牙、插拔和双路使用受控输入。实际收音、物理双麦、真机飞行模式、能耗、签名和安装均需另行验证。
 
 ## 合成测试音频与第三方归属
 

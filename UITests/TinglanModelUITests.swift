@@ -21,10 +21,11 @@ final class TinglanModelUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(element(app,"test.realModels").waitForExistence(timeout:10))
         let next = element(app,"home.probe")
-        if !next.waitForExistence(timeout:15),element(app,"home.prepare").exists {
+        if !next.waitForExistence(timeout:60),element(app,"home.prepare").exists {
             throw XCTSkip("No verified simulator pack. Run Scripts/xcode-check.sh with a model folder.")
         }
-        XCTAssertTrue(next.waitForExistence(timeout:45),"Simulator setup did not become ready")
+        XCTAssertTrue(next.waitForExistence(timeout:15),"Simulator setup did not become ready")
+        capture("00 模型就绪")
         let box = element(app,"home.consent")
         if !box.isHittable { app.swipeUp() }
         box.coordinate(withNormalizedOffset:CGVector(dx:0.9,dy:0.5)).tap()
@@ -44,12 +45,12 @@ final class TinglanModelUITests: XCTestCase {
         XCTAssertTrue(english.waitForExistence(timeout:35),"No English original and Chinese translation in a finalized card")
         capture("03 英语译中文")
         element(app,"meeting.end").tap()
-        app.buttons["结束并回看"].tap()
+        tapConfirmation(app, id: "meeting.confirmEnd", labels: ["结束并回看"])
         let clear = element(app,"review.clear")
         XCTAssertTrue(clear.waitForExistence(timeout:45))
         capture("04 本场回看")
         clear.tap()
-        app.buttons["清空并返回"].tap()
+        tapConfirmation(app, id: "review.confirmClear", labels: ["清空并返回"])
         XCTAssertTrue(element(app,"home.probe").waitForExistence(timeout:10))
         XCTAssertFalse(element(app,"caption.final").exists)
         #else

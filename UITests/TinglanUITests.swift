@@ -1,5 +1,26 @@
 import XCTest
 
+extension XCTestCase {
+    /// iOS can expose a transition snapshot and the live button with the same label.
+    /// Scope the action to the presented alert and tap only a visible matching control.
+    func tapConfirmation(_ app: XCUIApplication, id: String, labels: [String],
+                         file: StaticString = #filePath, line: UInt = #line) {
+        let alert = app.alerts.firstMatch
+        guard alert.waitForExistence(timeout: 10) else {
+            XCTFail("Confirmation not presented for \(id)", file: file, line: line)
+            return
+        }
+        let query = alert.buttons.matching(NSPredicate(format: "identifier == %@ OR label IN %@", argumentArray: [id, labels]))
+        guard query.firstMatch.waitForExistence(timeout: 8),
+              let action = query.allElementsBoundByIndex.first(where: { $0.isHittable }) else {
+            let visible = alert.buttons.allElementsBoundByIndex.map { $0.label }
+            XCTFail("Missing \(id). Alert actions: \(visible)", file: file, line: line)
+            return
+        }
+        action.tap()
+    }
+}
+
 final class TinglanUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
     private func launch(_ extra: [String] = []) -> XCUIApplication {
@@ -35,6 +56,20 @@ final class TinglanUITests: XCTestCase {
         let ready = XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == true AND enabled == true"),object:element)
         XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:8),.completed)
     }
+    func testFirstLaunchWithoutOverrides() {
+        let app = XCUIApplication()
+        app.launch()
+        let prepare = element(app, "home.prepare")
+        XCTAssertTrue(prepare.waitForExistence(timeout: 15))
+        XCTAssertTrue(prepare.isEnabled)
+        XCTAssertFalse(element(app, "home.probe").exists)
+        XCTAssertFalse(element(app, "test.synthetic").exists)
+        XCTAssertFalse(element(app, "test.realModels").exists)
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picture.name = "正常启动 · 模型尚未准备"
+        picture.lifetime = .keepAlways
+        add(picture)
+    }
     func testMainEntryAndReview() {
         let app = launch()
         let first = element(app,"home.probe")
@@ -59,12 +94,12 @@ final class TinglanUITests: XCTestCase {
         tap(app,"meeting.resume")
         XCTAssertTrue(element(app,"meeting.pause").waitForExistence(timeout:6))
         tap(app,"meeting.end")
-        XCTAssertTrue(app.buttons["结束并回看"].waitForExistence(timeout:4))
-        app.buttons["结束并回看"].tap()
+        capture("结束确认")
+        tapConfirmation(app, id: "meeting.confirmEnd", labels: ["结束并回看"])
         XCTAssertTrue(element(app,"review.clear").waitForExistence(timeout:7))
         capture("06 回看")
         tap(app,"review.clear")
-        app.buttons["清空并返回"].tap()
+        tapConfirmation(app, id: "review.confirmClear", labels: ["清空并返回"])
         XCTAssertTrue(element(app,"home.probe").waitForExistence(timeout:5))
         XCTAssertFalse(element(app,"home.probe").isEnabled)
         XCTAssertFalse(element(app,"caption.final").exists)
@@ -75,8 +110,12 @@ final class TinglanUITests: XCTestCase {
         XCTAssertTrue(element(app,"pack.download").waitForExistence(timeout:4))
         capture("07 缺包")
         tap(app,"pack.download")
-        XCTAssertTrue(app.buttons["取消"].waitForExistence(timeout:5))
-        app.buttons["取消"].tap()
+        capture("下载确认")
+        tapConfirmation(app, id: "pack.cancelDownload", labels: ["取消", "Cancel"])
+        XCTAssertFalse(element(app,"pack.stop").exists)
+        tap(app, "pack.done")
+        XCTAssertTrue(element(app, "home.prepare").waitForExistence(timeout: 8))
+        XCTAssertFalse(element(app,"home.probe").exists)
         XCTAssertFalse(element(app,"meeting.pause").exists)
     }
     func testDeniedMicrophone() {
@@ -94,6 +133,11 @@ final class TinglanUITests: XCTestCase {
         if !separate.isHittable { app.swipeUp() }
         separate.tap()
         waitEnabled(element(app,"probe.start"))
+        let mapping = element(app, "probe.assignment")
+        XCTAssertTrue(mapping.waitForExistence(timeout: 8))
+        XCTAssertTrue(mapping.label.contains("中文") && mapping.label.contains("合成输入"))
+        XCTAssertTrue(mapping.label.contains("英语") && mapping.label.contains("合成耳麦"))
+        app.swipeUp()
         capture("09 双设备")
         tap(app,"probe.start")
         XCTAssertTrue(element(app,"caption.final").waitForExistence(timeout:9))
@@ -103,6 +147,8 @@ final class TinglanUITests: XCTestCase {
         let app = launch(["-UIPreferredContentSizeCategoryName","UICTContentSizeCategoryAccessibilityXL"])
         XCTAssertTrue(element(app,"home.probe").waitForExistence(timeout:5))
         app.swipeUp()
+        XCTAssertTrue(element(app, "home.consent").isHittable)
+        XCTAssertFalse(element(app, "home.probe").isEnabled)
         capture("11 辅助字号")
     }
 }

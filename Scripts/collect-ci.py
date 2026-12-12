@@ -14,7 +14,7 @@ out.mkdir(exist_ok=True, parents=True)
 temporary = Path(os.environ["RUNNER_TEMP"])
 results = sorted((root / "Verification").glob("Xcode-*"), key=lambda p: p.stat().st_mtime)
 images = {".png", ".jpg", ".jpeg", ".heic"}
-signal = re.compile(r"^(Simulator:|Xcode |Build version |Test Case |Test Suite |\*\* | *Executed |SKIP:)|\berror:|\bwarning:|^xcrun:|^An error was encountered|^Unable to |^Failed to |^The following build commands failed:|^Testing failed:|^Traceback |^Command .+ failed|^ld: |^Undefined symbols|^clang: ")
+signal = re.compile(r"^(Stage:|Simulator:|Xcode |Build version |Test Case |Test Suite |\*\* | *Executed |SKIP:)|\berror:|\bwarning:|^xcrun:|^An error was encountered|^Unable to |^Failed to |^The following build commands failed:|^Testing failed:|^Traceback |^Command .+ failed|^ld: |^Undefined symbols|^clang: ")
 private = re.compile(r"https?://\S+|[A-Za-z0-9_.+-]+@[A-Za-z0-9_.-]+\.\w+|(?:github_pat_|gh[pousr]_)[\w-]+|(?:authorization|bearer|password|token=|credential)\s*[:=]?.*", re.I)
 
 def clean(line):
@@ -37,7 +37,11 @@ if not results:
     sys.exit("No Xcode output. Check setup in Actions.")
 work = results[-1]
 facts = {}
-for name, folder in [("Tinglan", "screens"), ("Models", "real-models")]:
+first_launch = work / "first-launch.png"
+if first_launch.is_file() and not first_launch.is_symlink() and first_launch.stat().st_size:
+    shutil.copyfile(first_launch, out / "first-launch.png")
+
+for name, folder in [("Core", None), ("Tinglan", "screens"), ("Models", "real-models")]:
     bundle = work / (name + ".xcresult")
     if not bundle.is_dir():
         continue
@@ -52,6 +56,8 @@ for name, folder in [("Tinglan", "screens"), ("Models", "real-models")]:
         facts[name] = row
         (dest / "summary.json").write_text(json.dumps(row, ensure_ascii=False, indent=2))
         print(name, json.dumps(row, ensure_ascii=False))
+    if folder is None:
+        continue
     frames = work / folder
     if not frames.exists():
         frames = work / (folder + "-diagnostic")
@@ -82,10 +88,14 @@ def require(suite, log, cases, minimum):
     for case in cases:
         if not any(case in line and "passed" in line.lower() for line in lines):
             sys.exit("No passing log for " + case)
-    if not any(p.suffix.lower() in images for p in (out / suite).rglob("*")):
+    if suite != "Core" and not any(p.suffix.lower() in images for p in (out / suite).rglob("*")):
         sys.exit("No screenshots exported for " + suite)
 
-require("Tinglan", "test.log", ["testMainEntryAndReview", "testMissingPackNeverStarts", "testDeniedMicrophone",
-                                "testDualRoutingAndBinding", "testLargeDynamicType"], 58)
+if not (out / "first-launch.png").is_file():
+    sys.exit("No normal launch capture")
+require("Core", "core.log", ["testInferenceHandoffCanOnlyBeTakenOnce",
+                             "testIndependentVoicesVersusDelayedLeakAndMirrors"], 53)
+require("Tinglan", "test.log", ["testFirstLaunchWithoutOverrides", "testMainEntryAndReview", "testMissingPackNeverStarts", "testDeniedMicrophone",
+                                "testDualRoutingAndBinding", "testLargeDynamicType"], 6)
 if os.environ.get("WANT_MODELS") == "true":
     require("Models", "model-test.log", ["testSyntheticWaveThroughActualLocalModels"], 1)

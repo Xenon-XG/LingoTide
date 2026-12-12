@@ -121,7 +121,10 @@ struct MeetingRoot: View {
             if (testing || actualReplay) && scene == .active {
                 Text(actualReplay ? "实模型测试 · 合成输入" : "界面测试 · 合成输入").font(.caption.bold())
                     .frame(maxWidth:.infinity).padding(.vertical,4)
-                    .background(Palette.warm.opacity(0.12))
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .background {
+                        Palette.canvas.overlay(Palette.warm.opacity(0.12)).ignoresSafeArea(edges: .top)
+                    }
                     .accessibilityIdentifier(actualReplay ? "test.realModels" : "test.synthetic")
             }
         }

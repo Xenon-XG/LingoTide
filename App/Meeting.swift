@@ -109,11 +109,11 @@ struct MeetingScreen: View {
                     if scene != .active { PrivacyCover() }
                 }
             }
-            .confirmationDialog("结束本次会议？",isPresented:$confirmEnd,titleVisibility:.visible) {
+            .alert("结束本次会议？",isPresented:$confirmEnd) {
                 Button("结束并回看",role:.destructive) { room.finish() }.accessibilityIdentifier("meeting.confirmEnd")
                 Button("继续",role:.cancel) {}
             } message: { Text("将停止收音。文字只保留在本次运行中。") }
-            .confirmationDialog("清空本场字幕？",isPresented:$confirmClear,titleVisibility:.visible) {
+            .alert("清空本场字幕？",isPresented:$confirmClear) {
                 Button("清空并返回",role:.destructive) { room.clear() }.accessibilityIdentifier("review.confirmClear")
                 Button("取消",role:.cancel) {}
             } message: { Text("清空后无法恢复。听澜没有保存原始录音。") }

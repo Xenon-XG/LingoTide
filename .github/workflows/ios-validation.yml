@@ -33,7 +33,7 @@ jobs:
   simulator:
     if: github.repository == 'Xenon-XG/LingoTide' && github.repository_id == '1493782700' && github.ref == 'refs/heads/main'
     runs-on: macos-26
-    timeout-minutes: 24
+    timeout-minutes: 36
     env:
       WANT_MODELS: ${{ github.event_name == 'push' || inputs.models }}
     steps:
@@ -78,16 +78,31 @@ jobs:
             exit 1
           fi
           python3 Scripts/models.py "$RUNNER_TEMP/tinglan-models" --verify
-      - name: Unsigned iPhone build and simulator launch through XCUITest
-        env:
-          MODEL_STATUS: ${{ steps.pack.outcome }}
-        run: |
-          set -euo pipefail
-          args=()
-          if [[ "$WANT_MODELS" == true && "$MODEL_STATUS" == success ]]; then
-            args=("$RUNNER_TEMP/tinglan-models")
-          fi
-          bash Scripts/xcode-check.sh "${args[@]}" > "$RUNNER_TEMP/validation.log" 2>&1
+      - name: Build the unsigned iPhone app
+        timeout-minutes: 6
+        run: bash Scripts/xcode-check.sh --ci-step device > "$RUNNER_TEMP/validation.log" 2>&1
+      - name: Compile the simulator app and both test targets
+        timeout-minutes: 12
+        run: bash Scripts/xcode-check.sh --ci-step simulator >> "$RUNNER_TEMP/validation.log" 2>&1
+      - name: Install and launch normally on a clean simulator
+        id: launch
+        timeout-minutes: 9
+        run: bash Scripts/xcode-check.sh --ci-step launch >> "$RUNNER_TEMP/validation.log" 2>&1
+      - name: Exercise audio, model integrity and meeting state with XCTest
+        timeout-minutes: 6
+        run: bash Scripts/xcode-check.sh --ci-step core >> "$RUNNER_TEMP/validation.log" 2>&1
+      - name: Test first launch, meeting controls and error states with XCUITest
+        if: "!cancelled() && steps.launch.outcome == 'success'"
+        timeout-minutes: 10
+        run: bash Scripts/xcode-check.sh --ci-step ui >> "$RUNNER_TEMP/validation.log" 2>&1
+      - name: Test both translation directions with real local models
+        if: "!cancelled() && steps.launch.outcome == 'success' && steps.pack.outcome == 'success'"
+        timeout-minutes: 8
+        run: bash Scripts/xcode-check.sh --ci-step models "$RUNNER_TEMP/tinglan-models" >> "$RUNNER_TEMP/validation.log" 2>&1
+      - name: Remove only the simulator created by this run
+        if: always() && !cancelled()
+        timeout-minutes: 2
+        run: bash Scripts/xcode-check.sh --ci-step cleanup >> "$RUNNER_TEMP/validation.log" 2>&1
       - name: Verify test execution and extract synthetic screenshots
         if: always() && !cancelled()
         run: python3 Scripts/collect-ci.py "$RUNNER_TEMP/lingotide-evidence"

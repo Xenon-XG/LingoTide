@@ -76,7 +76,11 @@ struct ProbeScreen: View {
             }
         }.safeAreaInset(edge:.bottom,spacing:0) {
             BottomBar {
-                if !canStart {
+                if showBinding, canStart, let plan = room.validPlan {
+                    Text(plan.summary).font(.footnote.weight(.medium))
+                        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("probe.assignment")
+                } else if !canStart {
                     Text(showBinding ? "需要两边分别通过试麦" : "正在确认输入信号")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
