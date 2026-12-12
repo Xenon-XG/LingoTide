@@ -1,0 +1,101 @@
+name: LingoTide iOS validation
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'App/**'
+      - 'Core/**'
+      - 'Native/**'
+      - 'Resources/**'
+      - 'Tests/**'
+      - 'UITests/**'
+      - 'Scripts/**'
+      - 'Tinglan.xcodeproj/**'
+      - 'Local.xcconfig'
+      - 'RUNTIME.sha256'
+      - 'Verification/Fixtures/room.wav'
+  workflow_dispatch:
+    inputs:
+      models:
+        description: Test the synthetic clip through real offline models too
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lingotide-ios-validation
+  cancel-in-progress: false
+
+jobs:
+  simulator:
+    if: github.repository == 'Xenon-XG/LingoTide' && github.repository_id == '1493782700' && github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 24
+    env:
+      WANT_MODELS: ${{ github.event_name == 'push' || inputs.models }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Record runner and verify the iOS runtime
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/lingotide-evidence"
+          if [[ -d /Applications/Xcode_26.6.app/Contents/Developer ]]; then
+            export DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer
+          else
+            export DEVELOPER_DIR="$(xcode-select -p)"
+          fi
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          {
+            echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "commit=$GITHUB_SHA attempt=$GITHUB_RUN_ATTEMPT"
+            echo "image=${ImageOS:-macOS} version=${ImageVersion:-unknown} architecture=$RUNNER_ARCH"
+            sw_vers
+            xcodebuild -version
+            xcrun --sdk iphoneos --show-sdk-version
+            xcrun --sdk iphonesimulator --show-sdk-version
+            xcrun simctl list runtimes | grep iOS
+          } | tee "$RUNNER_TEMP/lingotide-evidence/environment.txt"
+          python3 -c 'import subprocess; v=subprocess.check_output(["xcodebuild","-version"],text=True).split()[1]; assert tuple(map(int,v.split(".")[:2]))>=(26,2), v'
+          python3 Scripts/bootstrap.py ios
+          shasum -a 256 -c RUNTIME.sha256
+          test "$(shasum -a 256 Verification/Fixtures/room.wav | cut -d ' ' -f 1)" = 16107d43f1971df18a4b28563091bb8151b0b4b3279b53f97f7c99bc800f4311
+      - name: Prepare the pinned public models in temporary storage
+        id: pack
+        if: env.WANT_MODELS == 'true'
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          if ! python3 Scripts/models.py "$RUNNER_TEMP/tinglan-models" > "$RUNNER_TEMP/pack.log" 2>&1; then
+            echo "::error::The public models could not all be prepared. Basic UI tests will still run."
+            python3 Scripts/models.py "$RUNNER_TEMP/tinglan-models" --verify
+            exit 1
+          fi
+          python3 Scripts/models.py "$RUNNER_TEMP/tinglan-models" --verify
+      - name: Unsigned iPhone build and simulator launch through XCUITest
+        env:
+          MODEL_STATUS: ${{ steps.pack.outcome }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ "$WANT_MODELS" == true && "$MODEL_STATUS" == success ]]; then
+            args=("$RUNNER_TEMP/tinglan-models")
+          fi
+          bash Scripts/xcode-check.sh "${args[@]}" > "$RUNNER_TEMP/validation.log" 2>&1
+      - name: Verify test execution and extract synthetic screenshots
+        if: always() && !cancelled()
+        run: python3 Scripts/collect-ci.py "$RUNNER_TEMP/lingotide-evidence"
+      - name: Keep only filtered diagnostics and synthetic UI evidence
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lingotide-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/lingotide-evidence
+          if-no-files-found: error
+          retention-days: 3
