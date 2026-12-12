@@ -144,8 +144,16 @@ final class PipelineTests: XCTestCase {
     }
     func testIndependentVoicesVersusDelayedLeakAndMirrors() {
         var gate = SpillGuard()
-        let signal = (0..<512).map { Float(sin(Double($0)*0.231)*0.29+sin(Double($0)*0.172)*0.2) }
-        let other = (0..<512).map { Float(cos(Double($0)*0.51)*0.08) }
+        let signal: [Float] = (0..<512).map { index in
+            let t = Double(index)
+            let first: Double = sin(t * 0.231) * 0.29
+            let second: Double = sin(t * 0.172) * 0.2
+            return Float(first + second)
+        }
+        let other: [Float] = (0..<512).map { index in
+            let t = Double(index)
+            return Float(cos(t * 0.51) * 0.08)
+        }
         func check(_ a:[Float],_ b:[Float]) -> SpillDecision {
             gate.decide([a,b],meters:[Meter.measure(a),Meter.measure(b)])
         }
@@ -178,7 +186,11 @@ final class PipelineTests: XCTestCase {
     }
     func testResamplePacketBoundariesAntiAliasAndHFP() {
         func tone(_ frequency: Double,_ rate: Int) -> [Float] {
-            (0..<rate).map { Float(0.1*sin(2*Double.pi*frequency*Double($0)/Double(rate))) }
+            let angularFrequency = 2.0 * Double.pi * frequency
+            return (0..<rate).map { index in
+                let phase = angularFrequency * Double(index) / Double(rate)
+                return Float(0.1 * sin(phase))
+            }
         }
         for rate in [8000,16000,24000,44100,48000,96000] {
             var a = Resampler(rate:Double(rate)), b = a

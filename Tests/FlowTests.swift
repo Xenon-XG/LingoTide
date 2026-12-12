@@ -54,6 +54,17 @@ import Foundation
         XCTAssertGreaterThanOrEqual(data[0].count,512)
     }
     #endif
+    func testInferenceHandoffCanOnlyBeTakenOnce() async {
+        let handoff = InferenceHandoff(TestModels.stack())
+        let winners = await withTaskGroup(of: Bool.self) { group in
+            for _ in 0..<16 { group.addTask { handoff.take() != nil } }
+            var count = 0
+            for await didReceive in group where didReceive { count += 1 }
+            return count
+        }
+        XCTAssertEqual(winners, 1)
+        XCTAssertNil(handoff.take())
+    }
     func testDualDeviceFailureOnlyFallsBackInsidePreview() async throws {
         let d = TestDevice()
         let room = prepared(d)

@@ -662,7 +662,6 @@
 				);
 				OTHER_LDFLAGS = (
 					"$(inherited)",
-					"-lc++",
 					"-lz",
 					"-framework",
 					Accelerate,
@@ -707,7 +706,6 @@
 				);
 				OTHER_LDFLAGS = (
 					"$(inherited)",
-					"-lc++",
 					"-lz",
 					"-framework",
 					Accelerate,
@@ -1010,6 +1008,9 @@
 				HEADER_SEARCH_PATHS = (
 					"$(inherited)",
 					"$(SRCROOT)/Native/include",
+				);
+				SYSTEM_HEADER_SEARCH_PATHS = (
+					"$(inherited)",
 					"$(SRCROOT)/Vendor/iOS/onnxruntime.xcframework/ios-arm64/onnxruntime.framework/Headers",
 				);
 				CURRENT_PROJECT_VERSION = 1;
@@ -1059,6 +1060,9 @@
 				HEADER_SEARCH_PATHS = (
 					"$(inherited)",
 					"$(SRCROOT)/Native/include",
+				);
+				SYSTEM_HEADER_SEARCH_PATHS = (
+					"$(inherited)",
 					"$(SRCROOT)/Vendor/iOS/onnxruntime.xcframework/ios-arm64/onnxruntime.framework/Headers",
 				);
 				CURRENT_PROJECT_VERSION = 1;

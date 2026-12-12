@@ -163,7 +163,7 @@ final class PhoneAudio: AudioDevice {
     }
     init() {
         let center = NotificationCenter.default
-        func observe(_ name: Notification.Name, action: @escaping @MainActor (PhoneAudio,Notification) -> Void) {
+        func observe(_ name: Notification.Name, action: @escaping @MainActor @Sendable (PhoneAudio,Notification) -> Void) {
             tokens.append(center.addObserver(forName: name,object: nil,queue: .main) { [weak self] event in
                 MainActor.assumeIsolated {
                     guard let self else { return }

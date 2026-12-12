@@ -1,6 +1,21 @@
 import Foundation
 import Observation
 
+// Native decoder objects are confined to one owner. Protect a single handoff
+// instead of treating their mutable inference state as safe for parallel use.
+// The producer must stop using the object before publishing this container.
+final class InferenceHandoff<Value: AnyObject>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var pending: Value?
+    init(_ value: Value) { pending = value }
+    func take() -> Value? {
+        lock.withLock {
+            defer { pending = nil }
+            return pending
+        }
+    }
+}
+
 @Observable @MainActor
 final class MeetingCoordinator {
     private(set) var state = MeetingState()
@@ -261,11 +276,12 @@ final class MeetingCoordinator {
         } else if state.phase == .review { release() }
     }
     private func discardDecoder() {
-        let old = decoder
-        if state.phase == .paused, let old { retainedBank = old.bank }
-        decoder = nil
+        if state.phase == .paused, let decoder { retainedBank = decoder.bank }
         releaseAfterPause = false
-        if let old { DispatchQueue.global(qos: .utility).async { withExtendedLifetime(old) {} } }
+        // The decoder queue has drained. Move final release off the UI thread.
+        guard let retired = decoder.map({ InferenceHandoff($0) }) else { return }
+        decoder = nil
+        DispatchQueue.global(qos: .utility).async { _ = retired.take() }
     }
     private func release() {
         discardDecoder()

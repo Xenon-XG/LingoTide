@@ -40,12 +40,18 @@ struct TinglanApp: App {
         #endif
         let meeting = MeetingCoordinator(device: device) {
             guard let store else { throw LocalFailure.catalog }
-            let work = Task.detached(priority: .userInitiated) { () throws -> InferenceStack in
+            let work = Task.detached(priority: .userInitiated) {
                 try store.requireReady()
                 try Task.checkCancellation()
-                return try InferenceStack(directory: store.folder)
+                let models = try InferenceStack(directory: store.folder)
+                try Task.checkCancellation()
+                return InferenceHandoff(models)
             }
-            return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
+            let delivery = try await withTaskCancellationHandler {
+                try await work.value
+            } onCancel: { work.cancel() }
+            guard let models = delivery.take() else { throw LocalFailure.engine }
+            return models
         }
         (device as? PhoneAudio)?.refreshPower()
         _pack = State(initialValue: assets)

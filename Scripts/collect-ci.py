@@ -86,6 +86,6 @@ def require(suite, log, cases, minimum):
         sys.exit("No screenshots exported for " + suite)
 
 require("Tinglan", "test.log", ["testMainEntryAndReview", "testMissingPackNeverStarts", "testDeniedMicrophone",
-                                "testDualRoutingAndBinding", "testLargeDynamicType"], 57)
+                                "testDualRoutingAndBinding", "testLargeDynamicType"], 58)
 if os.environ.get("WANT_MODELS") == "true":
     require("Models", "model-test.log", ["testSyntheticWaveThroughActualLocalModels"], 1)
