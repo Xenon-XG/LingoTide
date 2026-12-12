@@ -1,0 +1,261 @@
+import SwiftUI
+import UniformTypeIdentifiers
+import UIKit
+
+struct Home: View {
+    let room: MeetingCoordinator
+    let pack: PackController
+    let usable: Bool
+    @Binding var panel: Panel?
+    @Environment(\.openURL) private var openURL
+    var body: some View {
+        ScrollView {
+            VStack(alignment:.leading,spacing:18) {
+                HStack(spacing:11) {
+                    BrandMark().frame(width:39,height:39)
+                    Text("听澜").font(.title2.bold())
+                    Spacer()
+                    ToolButton(symbol:"info.circle",label:"使用与隐私") { panel = .about }
+                        .accessibilityIdentifier("home.about")
+                }
+                Hero()
+                Text("会前检查").font(.title3.bold()).padding(.top,5)
+                Surface {
+                    Button { panel = .pack } label: {
+                        HStack {
+                            RowTitle(icon: "arrow.down.circle",title:"离线模型",
+                                     detail: usable ? "13 个文件已校验" : "\(pack.status) · \(megabytes(pack.total))")
+                            Spacer(minLength:2)
+                            if usable { Image(systemName:"checkmark.circle.fill").foregroundStyle(Palette.accent) }
+                            Image(systemName:"chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityIdentifier("home.models")
+                    Divider()
+                    HStack {
+                        RowTitle(icon:"mic",title:"麦克风",
+                                 detail: room.state.permission == .granted ? "可试麦并选择输入" : "仅在试麦与会议时收音")
+                        Spacer(minLength:3)
+                        if room.state.permission == .granted {
+                            Image(systemName:"checkmark.circle.fill").foregroundStyle(Palette.accent)
+                                .accessibilityLabel("已授权")
+                        } else {
+                            Button(room.state.permission == .denied ? "去设置" : "允许") { permissionAction() }
+                                .font(.subheadline.weight(.semibold)).frame(minHeight:44)
+                                .accessibilityIdentifier("home.permission")
+                        }
+                    }
+                    Divider()
+                    Toggle(isOn: Binding(get:{ room.state.consent },set:{ room.setConsent($0) })) {
+                        Text("已告知与会者并获得同意").font(.subheadline.weight(.medium))
+                            .fixedSize(horizontal:false,vertical:true)
+                    }.accessibilityIdentifier("home.consent")
+                }
+                if let message = room.notice { Notice(message:message) }
+                if room.state.thermalCritical { Notice(message:LocalFailure.thermal.localizedDescription) }
+                Label("离开前台即暂停。仅在本次会议中保留文字，清空后无法恢复。",systemImage:"lock.shield")
+                    .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                    .padding(.horizontal,4)
+            }.padding(.horizontal,20).padding(.top,8).padding(.bottom,24)
+        }
+        .safeAreaInset(edge:.bottom,spacing:0) {
+            BottomBar {
+                if !usable {
+                    Button { panel = .pack } label: { Label("准备离线模型",systemImage:"arrow.down.circle") }
+                        .buttonStyle(PrimaryStyle()).accessibilityIdentifier("home.prepare")
+                } else if room.state.permission != .granted {
+                    Button { permissionAction() } label: {
+                        Label(room.state.permission == .denied ? "打开麦克风设置" : "允许使用麦克风",systemImage:"mic")
+                    }.buttonStyle(PrimaryStyle()).accessibilityIdentifier("home.authorize")
+                } else {
+                    if !room.state.consent { Text("请先确认已获得同意").font(.footnote).foregroundStyle(.secondary) }
+                    Button { room.probe() } label: { Label("试麦与输入",systemImage:"waveform") }
+                        .buttonStyle(PrimaryStyle()).disabled(!room.state.canProbe).accessibilityIdentifier("home.probe")
+                }
+            }
+        }
+    }
+    private func permissionAction() {
+        if room.state.permission == .denied {
+            if let url = URL(string:UIApplication.openSettingsURLString) { openURL(url) }
+        } else { Task { await room.permit() } }
+    }
+}
+
+private struct Hero: View {
+    var body: some View {
+        VStack(alignment:.leading,spacing:14) {
+            HStack {
+                Text("双语会议").font(.title2.bold())
+                Spacer()
+                Label("本机处理",systemImage:"iphone").font(.caption.bold()).foregroundStyle(Palette.foam)
+            }
+            WaveTrace().frame(height:59).padding(.horizontal,-22)
+            ViewThatFits(in:.horizontal) {
+                HStack { Text("简体中文"); Spacer(); Image(systemName:"arrow.left.arrow.right"); Spacer(); Text("English") }
+                    .font(.title2.bold())
+                VStack(alignment:.leading) { Text("简体中文"); Label("English",systemImage:"arrow.up.arrow.down") }
+                    .font(.title3.bold())
+            }
+        }.foregroundStyle(.white).padding(22)
+            .background(LinearGradient(colors:[Palette.sea,Palette.ink],startPoint:.topLeading,endPoint:.bottomTrailing),
+                        in: RoundedRectangle(cornerRadius:26,style:.continuous))
+            .clipShape(RoundedRectangle(cornerRadius:26,style:.continuous))
+            .accessibilityElement(children:.combine)
+    }
+}
+
+struct PackScreen: View {
+    let pack: PackController
+    @Environment(\.dismiss) private var dismiss
+    @State private var importing = false
+    @State private var confirmErase = false
+    @State private var confirmDownload = false
+    private var percent: Double {
+        pack.progress?.fraction ?? min(1, Double(pack.installed)/Double(max(1,pack.total)))
+    }
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment:.leading,spacing:18) {
+                    Surface {
+                        HStack {
+                            Text("中英双向").font(.title3.bold())
+                            Spacer()
+                            StatePill(text:pack.status,color:pack.ready ? Palette.accent : Palette.warm)
+                        }
+                        ProgressView(value:percent).tint(Palette.accent)
+                        Text("\(megabytes(pack.progress?.received ?? pack.installed)) / \(megabytes(pack.total))")
+                            .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                        if let detail = pack.progress { Text(detail.label).font(.callout) }
+                        if let message = pack.message { Notice(message:message) }
+                        if pack.canCancel {
+                            Button("停止准备") { pack.stop() }.disabled(pack.cancelled).frame(minHeight:44)
+                                .accessibilityIdentifier("pack.stop")
+                        } else if pack.action != nil { ProgressView().frame(maxWidth:.infinity) }
+                        else if pack.store != nil {
+                            if !pack.ready {
+                                Button { confirmDownload = true } label: {
+                                    Label(pack.installed > 0 ? "补齐或修复" : "下载离线模型",systemImage:"arrow.down.circle")
+                                }.buttonStyle(PrimaryStyle()).accessibilityIdentifier("pack.download")
+                                Button { importing = true } label: { Label("从文件夹导入",systemImage:"folder") }
+                                    .frame(maxWidth:.infinity,minHeight:44).accessibilityIdentifier("pack.import")
+                            }
+                            Button("重新校验") { pack.execute(.check) }.frame(maxWidth:.infinity,minHeight:44)
+                                .accessibilityIdentifier("pack.check")
+                        }
+                    }
+                    Text("仅点按下载时，听澜会连接 Hugging Face、GitHub 及其文件分发服务。下载方会看到网络地址与模型请求。可使用本机文件夹导入。建议预留 1 GB。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    if let store = pack.store {
+                        Surface {
+                            Text("文件清单  ·  v\(store.catalog.version)").font(.headline)
+                            ForEach(["asr","vad","turn","speaker","zh-en","en-zh"],id:\.self) { role in
+                                let group = store.catalog.assets.filter { $0.role == role }
+                                let damaged = group.contains { pack.report.damaged.contains($0.file) }
+                                let complete = group.allSatisfy { pack.report.present.contains($0.file) }
+                                DisclosureGroup {
+                                    ForEach(group) { file in
+                                        VStack(alignment:.leading,spacing:6) {
+                                            Text(file.file).font(.footnote.bold())
+                                            Text(file.sha256).font(.caption2.monospaced()).textSelection(.enabled)
+                                                .foregroundStyle(.secondary)
+                                        }.frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,5)
+                                    }
+                                } label: {
+                                    HStack {
+                                        Image(systemName: damaged ? "exclamationmark.circle" : complete ? "checkmark.circle.fill" : "circle")
+                                            .foregroundStyle(damaged ? Palette.warm : Palette.accent)
+                                            .accessibilityLabel(damaged ? "损坏" : complete ? "已校验" : "缺少文件")
+                                        Text(group.first?.label ?? role).font(.subheadline)
+                                        Spacer(minLength:3)
+                                        Text(megabytes(group.reduce(0){$0+$1.size})).font(.caption).foregroundStyle(.secondary)
+                                    }.frame(minHeight:32)
+                                }
+                            }
+                            Text("每个文件核对大小与 SHA-256。校验通过后，请在会前用飞行模式试用一次。")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    NavigationLink { CreditsScreen() } label: { Label("模型来源与许可",systemImage:"doc.text") }
+                        .frame(minHeight:44)
+                    if pack.installed > 0 || !pack.report.damaged.isEmpty {
+                        Button("删除本机模型",role:.destructive) { confirmErase = true }
+                            .frame(maxWidth:.infinity,minHeight:48).disabled(pack.action != nil)
+                            .accessibilityIdentifier("pack.erase")
+                    }
+                }.padding(20)
+            }.background(Palette.canvas).navigationTitle("离线模型").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement:.confirmationAction) { Button("完成") { dismiss() } } }
+                .fileImporter(isPresented:$importing,allowedContentTypes:[.folder]) { result in
+                    if case .success(let url) = result { pack.execute(.folder(url)) }
+                    else { pack.failedImport() }
+                }
+                .confirmationDialog("删除语音、说话人及中英翻译模型？",isPresented:$confirmErase,titleVisibility:.visible) {
+                    Button("删除所有模型",role:.destructive) { pack.execute(.erase) }
+                    Button("取消",role:.cancel) {}
+                } message: { Text("下次开会前需要重新下载或导入。") }
+                .confirmationDialog("从公开模型站点下载？",isPresented:$confirmDownload,titleVisibility:.visible) {
+                    Button("确认下载") { pack.execute(.fetch) }
+                    Button("取消",role:.cancel) {}
+                } message: {
+                    Text("将下载约 \(megabytes(pack.total-pack.installed))，可能使用蜂窝数据。请先查看模型来源与许可。")
+                }
+        }
+    }
+}
+
+struct AboutScreen: View {
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment:.leading,spacing:18) {
+                    Surface {
+                        RowTitle(icon:"person.3",title:"让大家知道",detail:"征得与会者同意后再试麦。尽量把设备放在桌面中央，避开空调出风口、摩擦和扬声器。")
+                        RowTitle(icon:"waveform",title:"选择输入",detail:"同一支麦克风可自动判断中英，也可以锁定语言。独立输入需两边分别试麦。")
+                        RowTitle(icon:"captions.bubble",title:"看清字幕状态",detail:"临时字幕会随上下文修订。点按字幕可看原文、译文和复核提示。请核对金额、姓名和日期。")
+                        RowTitle(icon:"person.2",title:"匿名编号",detail:"只在本场按声音相似度分组，可能合并或拆错。标注待核的编号仅供参考。多人同声时可能只收到较响的一人。")
+                        RowTitle(icon:"lock.shield",title:"保留在手机上",detail:"本地处理，不写录音、不上传字幕。仅在内存中保留最近 600 条字幕。结束后可回看，清空或退出应用进程后消失。")
+                    }
+                    NavigationLink { CreditsScreen() } label: {
+                        Label("模型来源与许可",systemImage:"doc.text").frame(minHeight:44)
+                    }
+                }.padding(20)
+            }.background(Palette.canvas).navigationTitle("使用与隐私").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement:.confirmationAction) { Button("完成") { dismiss() } } }
+        }
+    }
+}
+struct CreditsScreen: View {
+    var body: some View {
+        List {
+            Section("引擎与来源") {
+                Text("Microsoft ONNX Runtime 1.23.2 · MIT\n本地 CPU 推理，关闭运行时遥测。")
+                Text("SenseVoiceSmall · 阿里巴巴集团 / iic / FunAudioLLM\nk2-fsa / csukuangfj 的 INT8 转换。保留模型原名并按 FunASR 模型开源协议 1.1 使用。")
+                Text("Silero VAD · Silero Team · MIT\nCAM++ 中英模型 · iic / 3D-Speaker · Apache 2.0\n采用 k2-fsa 的 ONNX 转换。")
+                Text("pyannote/segmentation-3.0 · CNRS · MIT\n采用 onnx-community 的公开 ONNX 转换。")
+                Text("OPUS-MT · Helsinki-NLP，Jörg Tiedemann 与 Santhosh Thottingal。Xenova 量化转换。中译英 CC BY 4.0，英译中 Apache 2.0。听澜在内存中优化输出投影。")
+            }
+            Section("许可文本与出处") {
+                ForEach(["Sources","FunASR","Apache-2.0","CC-BY-4.0","Silero","pyannote","ONNXRuntime","ORT-Notices"],id:\.self) { name in
+                    NavigationLink(name) { LicenseText(name: name) }
+                }
+            }
+        }.font(.subheadline).navigationTitle("模型来源与许可")
+    }
+}
+private struct LicenseText: View {
+    let name: String
+    @State private var parts = [String]()
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment:.leading) {
+                ForEach(parts.indices,id:\.self) { index in Text(verbatim:parts[index]).font(.footnote).textSelection(.enabled) }
+            }.padding()
+        }.navigationTitle(name).task {
+            guard let url = Bundle.main.url(forResource:name,withExtension:"txt",subdirectory:"Licenses"),
+                  let text = try? String(contentsOf:url,encoding:.utf8) else { parts = ["文件不可用"]; return }
+            parts = text.components(separatedBy:"\n\n")
+        }
+    }
+}

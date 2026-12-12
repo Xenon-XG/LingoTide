@@ -1,0 +1,4 @@
+module CTinglan {
+    header "CTinglan.h"
+    export *
+}

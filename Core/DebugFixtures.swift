@@ -1,0 +1,137 @@
+#if DEBUG
+import Foundation
+
+// Injected only by the XCUITest launch flag. This file is excluded from the
+// Release app by conditional compilation. It never opens the microphone.
+@MainActor
+final class TestDevice: AudioDevice {
+    var permission: Permission
+    var canTryDual = true
+    var choices: [InputPort] = [
+        .init(id:"test-mic",name:"合成输入",kind:.builtIn,channels:["Mono"]),
+        .init(id:"test-usb",name:"测试声卡",kind:.usb,channels:["A","B"])
+    ]
+    var signal: ((DeviceSignal) -> Void)?
+    var active: ActiveRoute?
+    var switches = 0
+    var closes = 0
+    var automated = true
+    var sampleFile: URL?
+    var failNext = false
+    var nextPermission: Permission = .granted
+    private var pulse: Task<Void,Never>?
+    private(set) var feed: CaptureFeed?
+    init(permission: Permission = .granted) {
+        self.permission = ProcessInfo.processInfo.arguments.contains("-DenyMicrophone") ? .denied : permission
+    }
+    func requestPermission() async -> Permission {
+        permission = nextPermission
+        return permission
+    }
+    func open(_ request: InputRequest) throws -> CaptureFeed {
+        if failNext { failNext = false; throw LocalFailure.audio }
+        guard permission == .granted else { throw LocalFailure.permission }
+        close()
+        switches += 1
+        if let sampleFile { return try digital(sampleFile) }
+        var ports = [request.preferredPort == "test-usb" ? choices[1] : choices[0]]
+        if request.dual { ports = [choices[0],InputPort(id:"test-hfp",name:"合成耳麦",kind:.hfp,channels:["HFP"])] }
+        let n = ports.reduce(0) { $0+$1.channels.count }
+        let route = ActiveRoute(ports:ports,sampleRate:16000,hardwareChannels:n,clientChannels:n,
+                                dualMode:request.dual,channelMapAccepted:true)
+        let input = CaptureFeed(route:route,ring:try CaptureRing(channels:n,capacity:64000))
+        active = route
+        feed = input
+        if automated {
+            pulse = Task { [weak self] in
+                var frame = 0
+                while !Task.isCancelled {
+                    let part = frame%116
+                    self?.push(part<43 ? 0 : part>=58 && part<101 ? n-1 : -1)
+                    frame += 1
+                    do { try await Task.sleep(nanoseconds:32_000_000) } catch { break }
+                }
+            }
+        }
+        return input
+    }
+    // This path is only used by the optional simulator integration test. It
+    // does not bypass the real on-disk model catalog or the inference stack.
+    // Accept exactly one known synthetic clip, never arbitrary user recordings.
+    private func digital(_ path: URL) throws -> CaptureFeed {
+        guard try LocalStore.digest(path) == "16107d43f1971df18a4b28563091bb8151b0b4b3279b53f97f7c99bc800f4311"
+          else { throw LocalFailure.unsafeFile }
+        let clip = try PCM(path)
+        guard clip.rate == 16000,clip.channels.count == 1 else { throw LocalFailure.audio }
+        choices = [.init(id:"fixture-room",name:"合成会场",kind:.builtIn,channels:["Mono"])]
+        canTryDual = false
+        let route = ActiveRoute(ports:choices,sampleRate:16000,hardwareChannels:1,clientChannels:1,
+                                dualMode:false,channelMapAccepted:false)
+        let ring = try CaptureRing(channels:1,capacity:64000)
+        let input = CaptureFeed(route:route,ring:ring)
+        active = route
+        feed = input
+        pulse = Task {
+            let start = DispatchTime.now().uptimeNanoseconds
+            var step: UInt64 = 0
+            let samples = clip.channels[0]
+            while !Task.isCancelled {
+                let from = Int(step%UInt64((samples.count+511)/512))*512
+                let to = min(from+512,samples.count)
+                var block = Array(samples[from..<to])
+                let n = block.count
+                block.withUnsafeMutableBufferPointer { p in
+                    _ = ring.push([p.baseAddress!],channels:1,frames:n,stride:1)
+                }
+                step += 1
+                let target = start+step*32_000_000
+                let now = DispatchTime.now().uptimeNanoseconds
+                if target > now {
+                    do { try await Task.sleep(nanoseconds:target-now) } catch { return }
+                } else { await Task.yield() }
+            }
+        }
+        return input
+    }
+    func push(_ index: Int) {
+        guard let feed else { return }
+        var a = [Float](repeating:0,count:512), b = a
+        if index == 0 { a = (0..<512).map { 0.09*sin(Float($0)*0.154) } }
+        if index == 1 { b = (0..<512).map { 0.10*sin(Float($0)*0.220) } }
+        a.withUnsafeMutableBufferPointer { pa in b.withUnsafeMutableBufferPointer { pb in
+            let data = [pa.baseAddress!,pb.baseAddress!]
+            feed.ring.push(data,channels:feed.route.clientChannels,frames:512,stride:1)
+        }}
+    }
+    func stillMatches(_ route: ActiveRoute) -> Bool { active == route }
+    func close() {
+        if feed != nil { closes += 1 }
+        pulse?.cancel()
+        pulse = nil
+        active = nil
+        feed = nil
+    }
+}
+
+enum TestModels {
+    private final class Gate: SpeechDetecting {
+        func score(_ frame: [Float]) throws -> Float { Meter.measure(frame).peak > 0.01 ? 0.99 : 0.01 }
+        func reset() {}
+    }
+    private final class Voice: AcousticRecognizing {
+        func transcribe(_ samples: [Float],lock: Language?) throws -> Hypothesis {
+            if lock == .english { return Hypothesis(text:"The meeting starts at three.",detected:.english) }
+            return Hypothesis(text:"会议下午三点开始。",detected:.chinese)
+        }
+        func embedding(_ samples: [Float]) throws -> [Float] {
+            [Float(1)]+Array(repeating:Float(0),count:191)
+        }
+    }
+    private final class Bilingual: Translating {
+        func translate(_ text: String,from language: Language,beam: Int) throws -> Translation {
+            Translation(text:language == .chinese ? "The meeting starts at three." : "会议下午三点开始。")
+        }
+    }
+    static func stack() -> InferenceStack { InferenceStack(acoustic:Voice(),interpreter:Bilingual(),detector:{ Gate() }) }
+}
+#endif

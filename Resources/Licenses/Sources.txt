@@ -1,0 +1,47 @@
+听澜 · 依赖与模型来源
+模型目录版本 1.0.0，ONNX Runtime 1.23.2。可在“离线模型”内展开查看文件大小和 SHA-256。工程中的 Resources/Models.json 给出每个文件的完整来源和固定摘要。本 App 不附带任何语音或翻译模型权重。下载或导入时请遵守相应条款，第三方没有为听澜背书。
+
+SenseVoiceSmall
+原始模型由 Alibaba Group（阿里巴巴集团）、iic / FunAudioLLM 发布，版权所有 (C) [2023–2028] Alibaba Group。
+https://huggingface.co/FunAudioLLM/SenseVoiceSmall
+https://github.com/FunAudioLLM/SenseVoice
+适用 FunASR Model Open Source License Agreement v1.1。完整文本见 FunASR.txt。
+https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE
+使用 csukuangfj / k2-fsa 的 INT8 ONNX 转换和词元表。App 将下载文件按角色命名，保留原始内容与模型名称。
+https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/tree/2365baeacb507f821a0c8120fcee3d484dba7a07
+
+CAM++ · 3D-Speaker
+iic / Alibaba Group，speech_campplus_sv_zh_en_16k-common_advanced。模型卡标注 Apache License 2.0，完整文本见 Apache-2.0.txt。使用 k2-fsa 的公开 ONNX 转换。只在当前会议中生成匿名声音分组。
+https://modelscope.cn/models/iic/speech_campplus_sv_zh_en_16k-common_advanced
+https://github.com/modelscope/3D-Speaker
+https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models
+
+Silero VAD
+Copyright (c) 2020-present Silero Team。MIT，见 Silero.txt。采用 k2-fsa 发布的 ONNX 文件。
+https://github.com/snakers4/silero-vad
+https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models
+
+pyannote/segmentation-3.0
+Copyright (c) 2020 CNRS。MIT，见 pyannote.txt。采用 onnx-community 的公开浮点转换，原始仓库另有访问条件。Alexis Plaquet 与 Hervé Bredin 提出了适用于说话人分段的幂集分类方法。
+https://huggingface.co/pyannote/segmentation-3.0
+https://huggingface.co/onnx-community/pyannote-segmentation-3.0/tree/733a93b6473d019a773298e08cefa686894b1854
+https://www.isca-archive.org/interspeech_2023/plaquet23_interspeech.html
+
+OPUS-MT · Helsinki-NLP / Language Technology Research Group, University of Helsinki
+Jörg Tiedemann and Santhosh Thottingal, OPUS-MT – Building open translation services for the World, EAMT 2020.
+https://aclanthology.org/2020.eamt-1.61/
+中文译英语使用 Helsinki-NLP/opus-mt-zh-en，原始模型卡标注 CC BY 4.0。见 CC-BY-4.0.txt 和 https://creativecommons.org/licenses/by/4.0/ 。
+https://huggingface.co/Helsinki-NLP/opus-mt-zh-en
+https://huggingface.co/Xenova/opus-mt-zh-en/tree/39d480d52a9ea3065a1f117adfe4dbc55de10e6f
+英语译中文使用 Helsinki-NLP/opus-mt-en-zh，原始模型卡标注 Apache License 2.0，见 Apache-2.0.txt。
+https://huggingface.co/Helsinki-NLP/opus-mt-en-zh
+https://huggingface.co/Xenova/opus-mt-en-zh/tree/046f55aec303cdee3e0318604406d4df20f1e8ea
+两向均采用 Xenova 的量化 ONNX 转换、合并解码器、源端 SentencePiece 数据和词汇表。听澜在本机内存中将匹配的词表投影改为动态量化矩阵乘，不修改磁盘文件。该近似优化可能改变个别词的选择。自有 Swift 代码读取词表和分词数据。
+
+ONNX Runtime
+Copyright (c) Microsoft Corporation，MIT，见 ONNXRuntime.txt 和 ORT-Notices.txt。
+https://github.com/microsoft/onnxruntime/tree/v1.23.2
+https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.23.2
+构建脚本按 SHA-256 校验官方安装包，提取 iOS 设备与模拟器的静态 XCFramework，移除 Mac Catalyst 变体并相应调整容器清单。二进制库和头文件保持原样。
+
+以上链接用于核对来源，不会由本页自动访问。原始权利归各自作者。若要再分发、修改权重或商业上线，请核对当时的模型卡、转换发布页、协议与当地规则。

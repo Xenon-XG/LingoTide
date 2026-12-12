@@ -1,0 +1,3 @@
+// Override this base identifier with a unique identifier for your Apple team.
+// Select your own team under Signing & Capabilities before a physical install.
+TINGLAN_BASE_ID = local.tinglan.meeting
