@@ -64,3 +64,70 @@ final class TinglanModelUITests: XCTestCase {
         #endif
     }
 }
+
+extension TinglanModelUITests {
+    private func launchExtra(_ pair:String,flags:[String],english:Bool = false) throws -> XCUIApplication {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-TinglanModelUITest","-AppleLanguages","(zh-Hans)","-AppleLocale","zh_CN"]+flags
+        app.launch()
+        XCTAssertTrue(element(app,"test.realModels").waitForExistence(timeout:15))
+        waitEnabled(element(app,"home.languages"),timeout:30)
+        element(app,"home.languages").tap()
+        let choice = element(app,"languages."+pair)
+        waitEnabled(choice,timeout:80)
+        if !choice.isHittable { app.swipeUp() }
+        choice.tap()
+        XCTAssertTrue(element(app,"home.probe").waitForExistence(timeout:90),"Missing optional test pack")
+        acknowledgeAndOpenProbe(app)
+        if english {
+            let button = app.buttons["英语"].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout:12))
+            if !button.isHittable { app.swipeUp() }
+            button.tap()
+        }
+        let start = element(app,"probe.start")
+        waitEnabled(start)
+        start.tap()
+        if !element(app,"meeting.pause").waitForExistence(timeout:110) {
+            capture("多语引擎未打开")
+            XCTFail("Failed to start real models for \(pair)")
+        }
+        return app
+    }
+    private func caption(_ app:XCUIApplication,_ original:String,_ translation:String,_ description:String,
+                         file:StaticString = #filePath,line:UInt = #line) {
+        let result = app.descendants(matching:.any).matching(NSPredicate(
+            format:"identifier == %@ AND label CONTAINS[c] %@ AND label CONTAINS[c] %@",
+            "caption.final",original,translation)).firstMatch
+        let ok = result.waitForExistence(timeout:45)
+        capture(ok ? description : "未找到 "+description)
+        XCTAssertTrue(ok,description,file:file,line:line)
+    }
+    private func closeExtra(_ app:XCUIApplication) {
+        XCTAssertFalse(element(app,"meeting.notice").exists)
+        element(app,"meeting.end").tap()
+        tapConfirmation(app,id:"meeting.confirmEnd",labels:["结束并回看"])
+        waitEnabled(element(app,"review.clear"),timeout:45)
+        element(app,"review.clear").tap()
+        tapConfirmation(app,id:"review.confirmClear",labels:["清空并返回"])
+        XCTAssertTrue(element(app,"home.probe").waitForExistence(timeout:15))
+    }
+    func testJapaneseAndEnglishRealModelsBothWays() throws {
+        let app = try launchExtra("ja-en",flags:["-JapaneseRoom"])
+        caption(app,"会議","meeting","05 日语译英语")
+        caption(app,"report","金曜","06 英语译日语")
+        closeExtra(app)
+    }
+    func testTagalogToEnglishRealModels() throws {
+        let app = try launchExtra("tl-en",flags:["-TagalogRoom"])
+        caption(app,"salamat","thank","07 菲律宾语译英语")
+        caption(app,"tanong","question","08 菲律宾语问句")
+        closeExtra(app)
+    }
+    func testEnglishToTagalogRealModels() throws {
+        let app = try launchExtra("tl-en",flags:["-JapaneseRoom","-EnglishExcerpt"],english:true)
+        caption(app,"report","Biyernes","09 英语译菲律宾语")
+        closeExtra(app)
+    }
+}

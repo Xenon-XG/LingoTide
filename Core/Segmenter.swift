@@ -115,6 +115,7 @@ final class AudioProcessor {
     private var buffers: [[Float]]
     private(set) var cursor: Int
     var light = false
+    var recording: MeetingDraft?
     init(plan: CapturePlan, offset: Int = 0, makeDetector: () throws -> SpeechDetecting) throws {
         self.plan = plan
         self.cursor = offset
@@ -139,6 +140,8 @@ final class AudioProcessor {
             let meters = frames.map(Meter.measure)
             let decision = spill.decide(frames,meters: meters)
             if decision.mirrored { throw LocalFailure.splitInvalid }
+            // Only selected lanes at the caption clock, before VAD, spill suppression and gain.
+            recording?.appendPCM(frames,at:cursor)
             if let i = decision.mute { frames[i] = [Float](repeating: 0,count: 512) }
             var scores: [Float] = []
             for i in frames.indices {

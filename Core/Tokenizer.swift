@@ -1,6 +1,6 @@
 import Foundation
 
-// Read ModelProto.pieces only. The two pinned OPUS source vocabularies use
+// Read ModelProto.pieces only. The pinned OPUS source vocabularies use
 // unigram scores, NFKC, whitespace collapse and a leading U+2581. Never decode
 // a SentencePiece ID as a Marian ID: Marian has a separate shared vocabulary.
 private struct ProtoReader {
@@ -59,20 +59,24 @@ struct UnigramTokenizer {
         let id: Int64
         let score: Float
     }
-    private let language: Language
+    private let simplifiedChinese: Bool
+    var size: Int { vocabulary.count }
     private var entries: [String:Piece] = [:]
-    private var vocabulary = [String](repeating: "",count: 65001)
+    private var vocabulary: [String]
     private var lengths: [Unicode.Scalar:Int] = [:]
     private var penalty: Float = -20
-    init(language: Language, folder: URL) throws {
-        self.language = language
-        let prefix = language.pair
+    init(language: Language, folder: URL, pair: MeetingPair = .chineseEnglish) throws {
+        guard pair.languages.contains(language) else { throw LocalFailure.catalog }
+        simplifiedChinese = pair.other(language) == .chinese
+        let prefix = pair.prefix(language)
         let data = try Data(contentsOf: folder.appendingPathComponent(prefix+"-vocab.json"))
         let dictionary = try JSONDecoder().decode([String:Int64].self,from: data)
-        guard dictionary["</s>"] == 0, dictionary["<unk>"] == 1, dictionary["<pad>"] == 65000,
-              language != .english || dictionary[">>cmn_Hans<<"] == 5 else { throw LocalFailure.catalog }
+        guard dictionary["</s>"] == 0, dictionary["<unk>"] == 1, (30_000...80_000).contains(dictionary.count),
+              dictionary["<pad>"] == Int64(dictionary.count-1),
+              !simplifiedChinese || dictionary[">>cmn_Hans<<"] == 5 else { throw LocalFailure.catalog }
+        vocabulary = [String](repeating:"",count:dictionary.count)
         for (token,id) in dictionary {
-            guard id >= 0 && id < 65001 else { throw LocalFailure.catalog }
+            guard id >= 0 && id < Int64(vocabulary.count) else { throw LocalFailure.catalog }
             vocabulary[Int(id)] = token
         }
         let spm = [UInt8](try Data(contentsOf: folder.appendingPathComponent(prefix+"-source.spm")))
@@ -90,7 +94,7 @@ struct UnigramTokenizer {
                 penalty = min(penalty,score-10)
             }
         }
-        guard entries.count > 30_000 else { throw LocalFailure.catalog }
+        guard entries.count > 15_000 else { throw LocalFailure.catalog }
     }
     func encode(_ text: String) -> [Int64] {
         let normalized = text.precomposedStringWithCompatibilityMapping
@@ -127,12 +131,12 @@ struct UnigramTokenizer {
             if path.last != 1 || choice[cursor] != 1 { path.append(choice[cursor]) }
             cursor = back[cursor]
         }
-        if language == .english { path.append(5) } // OPUS target tag >>cmn_Hans<<
+        if simplifiedChinese { path.append(5) } // OPUS target tag >>cmn_Hans<<
         return path.reversed()
     }
     func decode(_ ids: ArraySlice<Int64>) -> String {
         ids.compactMap { id -> String? in
-            guard id > 1, id < 65000 else { return nil }
+            guard id > 1, id < Int64(vocabulary.count-1) else { return nil }
             let word = vocabulary[Int(id)]
             return word.hasPrefix(">>") && word.hasSuffix("<<") ? nil : word
         }.joined().replacingOccurrences(of: "▁",with: " ").trimmingCharacters(in: .whitespacesAndNewlines)

@@ -205,3 +205,188 @@ final class TinglanUITests: XCTestCase {
         capture("11 辅助字号")
     }
 }
+
+extension TinglanUITests {
+    private func configure(_ app:XCUIApplication,text:Bool,audio:Bool) {
+        tap(app,"home.retention")
+        let sound = element(app,"retention.audio")
+        XCTAssertTrue(sound.waitForExistence(timeout:8))
+        XCTAssertEqual(sound.value as? String,"已关闭")
+        XCTAssertEqual(element(app,"retention.text").value as? String,"已关闭")
+        if text { tap(app,"retention.text") }
+        if audio {
+            tap(app,"retention.audio")
+            XCTAssertEqual(sound.value as? String,"已开启")
+            capture("本次留存与录音同意")
+        }
+        tap(app,"retention.apply")
+        acknowledgeAndOpenProbe(app)
+        waitEnabled(element(app,"probe.start"))
+        tap(app,"probe.start")
+        waitEnabled(element(app,"meeting.pause"))
+        if audio { XCTAssertTrue(element(app,"meeting.recording").waitForExistence(timeout:5)) }
+        else { XCTAssertFalse(element(app,"meeting.recording").exists) }
+    }
+    private func finishAndSave(_ app:XCUIApplication) {
+        tap(app,"meeting.end")
+        tapConfirmation(app,id:"meeting.confirmEnd",labels:["结束并回看"])
+        waitEnabled(element(app,"review.save"),timeout:20)
+        tap(app,"review.save")
+        waitEnabled(element(app,"save.commit"))
+        capture("存入本机历史")
+        tap(app,"save.commit")
+        XCTAssertTrue(element(app,"home.saved").waitForExistence(timeout:18))
+    }
+    private func reopen(_ app:XCUIApplication,nonce:String,damage:Bool = false) -> XCUIApplication {
+        app.terminate()
+        let relaunched = launch(["-HistoryNonce",nonce,"-DenyMicrophone","-MissingModels"] + (damage ? ["-CorruptTestRecording"] : []))
+        XCTAssertTrue(element(relaunched,"home.prepare").waitForExistence(timeout:12))
+        XCTAssertFalse(element(relaunched,"home.probe").exists)
+        tap(relaunched,"home.history")
+        waitEnabled(element(relaunched,"history.entry"))
+        capture("重启后无权限缺模型查看历史")
+        tap(relaunched,"history.entry")
+        return relaunched
+    }
+    private func removeHistory(_ app:XCUIApplication) {
+        tap(app,"history.delete")
+        tapConfirmation(app,id:"history.confirmDelete",labels:["永久删除"])
+        XCTAssertTrue(element(app,"history.empty").waitForExistence(timeout:10))
+        XCTAssertFalse(element(app,"history.entry").exists)
+        XCTAssertFalse(element(app,"history.play").exists)
+    }
+    func testSaveRestartPlaySeekAndDeleteWithoutMicOrModels() {
+        let nonce = UUID().uuidString
+        let first = launch(["-HistoryNonce",nonce])
+        configure(first,text:true,audio:true)
+        XCTAssertTrue(element(first,"caption.final").waitForExistence(timeout:12))
+        capture("持续录音标记")
+        tap(first,"meeting.pause")
+        waitEnabled(element(first,"meeting.resume"))
+        XCTAssertFalse(element(first,"meeting.recording").exists)
+        tap(first,"meeting.resume")
+        XCTAssertTrue(element(first,"meeting.recording").waitForExistence(timeout:8))
+        XCTAssertTrue(first.descendants(matching:.any).matching(identifier:"caption.final").element(boundBy:2).waitForExistence(timeout:16))
+        finishAndSave(first)
+        let app = reopen(first,nonce:nonce)
+        waitEnabled(element(app,"history.play"))
+        let jump = element(app,"history.jump")
+        XCTAssertTrue(jump.waitForExistence(timeout:8))
+        XCTAssertTrue(jump.label.contains("会议") && jump.label.contains("meeting"))
+        capture("本机历史双语回看")
+        let progress = element(app,"history.progress")
+        let elapsed = element(app,"history.elapsed")
+        XCTAssertTrue(progress.exists)
+        tap(app,"history.play")
+        XCTAssertTrue(element(app,"history.pause").waitForExistence(timeout:5))
+        let began = XCTNSPredicateExpectation(predicate:NSPredicate(format:"label != '00:00'"),object:elapsed)
+        XCTAssertEqual(XCTWaiter.wait(for:[began],timeout:6),.completed)
+        tap(app,"history.pause")
+        waitEnabled(element(app,"history.play"))
+        progress.adjust(toNormalizedSliderPosition:0.64)
+        XCTAssertNotEqual(elapsed.label,"00:00")
+        capture("播放已暂停并拖动进度")
+        tap(app,"history.back10")
+        XCTAssertEqual(elapsed.label,"00:00")
+        let target = app.descendants(matching:.any).matching(identifier:"history.jump").element(boundBy:1)
+        XCTAssertTrue(target.waitForExistence(timeout:5))
+        if !target.isHittable { app.swipeUp() }
+        target.tap()
+        XCTAssertTrue(element(app,"history.pause").waitForExistence(timeout:5))
+        XCTAssertNotEqual(elapsed.label,"00:00")
+        capture("点按字幕从第二句开始回听")
+        removeHistory(app)
+        app.terminate()
+        let clean = launch(["-HistoryNonce",nonce])
+        tap(clean,"home.history")
+        XCTAssertTrue(element(clean,"history.empty").waitForExistence(timeout:10))
+    }
+    func test605FinalsPersistAcrossTermination() {
+        let nonce = UUID().uuidString
+        let app = launch(["-HistoryNonce",nonce,"-SyntheticLongMeeting"])
+        configure(app,text:true,audio:false)
+        finishAndSave(app)
+        let opened = reopen(app,nonce:nonce)
+        XCTAssertTrue(element(opened,"history.count").waitForExistence(timeout:15))
+        XCTAssertTrue(element(opened,"history.count").label.contains("605"))
+        let head = element(opened,"history.line")
+        XCTAssertTrue(head.waitForExistence(timeout:8))
+        XCTAssertTrue(head.label.contains("合成记录 1") && head.label.contains("Synthetic line 1"))
+        XCTAssertFalse(element(opened,"history.play").exists)
+        capture("605 条定稿重启后保留第一条")
+        tap(opened,"history.search")
+        let query = element(opened,"history.query")
+        XCTAssertTrue(query.waitForExistence(timeout:5))
+        query.tap()
+        query.typeText("605")
+        let last = opened.descendants(matching:.any).matching(NSPredicate(format:"identifier == %@ AND label CONTAINS %@",
+            "history.line","Synthetic line 605")).firstMatch
+        XCTAssertTrue(last.waitForExistence(timeout:8))
+        capture("历史搜索最后一条")
+        removeHistory(opened)
+    }
+    func testDiscardAndDamageLeaveNoPlayableFile() {
+        let nonce = UUID().uuidString
+        let app = launch(["-HistoryNonce",nonce])
+        configure(app,text:true,audio:true)
+        XCTAssertTrue(element(app,"caption.final").waitForExistence(timeout:12))
+        tap(app,"meeting.end")
+        tapConfirmation(app,id:"meeting.confirmEnd",labels:["结束并回看"])
+        tap(app,"review.clear")
+        tapConfirmation(app,id:"review.confirmClear",labels:["清空并返回"])
+        tap(app,"home.history")
+        XCTAssertTrue(element(app,"history.empty").waitForExistence(timeout:10))
+        tap(app,"history.done")
+        configure(app,text:true,audio:true)
+        XCTAssertTrue(element(app,"caption.final").waitForExistence(timeout:12))
+        finishAndSave(app)
+        let damaged = reopen(app,nonce:nonce,damage:true)
+        XCTAssertTrue(element(damaged,"history.warning").waitForExistence(timeout:10))
+        XCTAssertTrue(element(damaged,"history.line").exists)
+        XCTAssertFalse(element(damaged,"history.play").exists)
+        capture("原音损坏仍可读字幕")
+        removeHistory(damaged)
+    }
+    func testRecoverInterruptedDraftAfterProcessTermination() {
+        let nonce = UUID().uuidString
+        let app = launch(["-HistoryNonce",nonce])
+        configure(app,text:true,audio:true)
+        XCTAssertTrue(element(app,"caption.final").waitForExistence(timeout:12))
+        let open = reopen(app,nonce:nonce)
+        XCTAssertTrue(element(open,"history.warning").waitForExistence(timeout:10))
+        XCTAssertTrue(element(open,"history.jump").waitForExistence(timeout:6))
+        waitEnabled(element(open,"history.play"))
+        capture("意外退出后恢复未结束的会议")
+        removeHistory(open)
+    }
+    func testLanguageSelectionAndExplicitDirection() {
+        let app = launch()
+        tap(app,"home.languages")
+        waitEnabled(element(app,"languages.tl-en"))
+        capture("语言组合与独立离线包")
+        tap(app,"languages.tl-en")
+        XCTAssertTrue(element(app,"home.languages").waitForExistence(timeout:8))
+        XCTAssertTrue((element(app,"home.languages").value as? String)?.contains("菲律宾语") == true)
+        acknowledgeAndOpenProbe(app)
+        XCTAssertFalse(app.buttons["菲英自动"].exists)
+        waitEnabled(element(app,"probe.start"))
+        tap(app,"probe.start")
+        let row = element(app,"caption.final")
+        XCTAssertTrue(row.waitForExistence(timeout:12))
+        XCTAssertTrue(row.label.contains("pulong"))
+        tap(app,"meeting.pause")
+        waitEnabled(element(app,"meeting.resume"))
+        let english = app.buttons["英语"].firstMatch
+        XCTAssertTrue(english.waitForExistence(timeout:5))
+        english.tap()
+        capture("暂停切换菲英方向")
+        tap(app,"meeting.resume")
+        let opposite = app.descendants(matching:.any).matching(NSPredicate(format:"identifier == %@ AND label CONTAINS %@ AND label CONTAINS %@",
+            "caption.final","report","ulat")).firstMatch
+        XCTAssertTrue(opposite.waitForExistence(timeout:15))
+        tap(app,"meeting.end")
+        tapConfirmation(app,id:"meeting.confirmEnd",labels:["结束并回看"])
+        tap(app,"review.clear")
+        tapConfirmation(app,id:"review.confirmClear",labels:["清空并返回"])
+    }
+}

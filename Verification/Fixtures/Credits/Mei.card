@@ -1,0 +1,27 @@
+Synthetic language probes for LingoTide | iOS Simulator and local CLI only
+No fixture is a microphone capture. These are not part of the distributed app.
+
+The HTS Voice "Mei" was released by the MMDAgent Project Team.
+Copyright (c) 2009-2013 Nagoya Institute of Technology, Department of Computer Science
+http://www.mmdagent.jp/
+Voice license CC BY 3.0 https://creativecommons.org/licenses/by/3.0/
+Generated locally with pyopenjtalk-plus 0.4.1.post10 and the included Mei voice.
+Changes include synthesis from the texts below, rate adjustment, resampling to
+16 kHz, level normalization, silence padding and concatenation. No endorsement.
+
+japanese.wav (7.2465 seconds)
+Mei, speed 1.06, 会議は午後三時に始まります。
+Then the 58,744-frame English excerpt "Please send the new report by Friday."
+from our original synthetic regression set. Piper en_US-ljspeech / LibriTTS-R
+attribution and dataset licenses are in the accompanying cards, as for room.wav.
+LibriTTS-R https://www.openslr.org/141/ CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
+The English excerpt is also used on its own as the English input in the Tagalog pair.
+
+tagalog.wav (5.24625 seconds)
+Mei, speed 1.04, reading a phonetic approximation of two Tagalog phrases.
+サラマッ ポ。 / Salamat po.
+マイ タノン バ カヨ？ / May tanong ba kayo?
+This deliberately limited synthetic smoke test does not represent the speech
+of a native Tagalog speaker and must not be treated as an accuracy benchmark.
+Other listening evaluations run outside this repository. No public-corpus
+recordings, non-commercial test voices, or model weights are included here.

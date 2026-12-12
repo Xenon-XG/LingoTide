@@ -23,11 +23,11 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 ROOT = Path(__file__).resolve().parents[1]
 RESOURCES = ROOT / "Resources"
 VERSION = "1.0.0"
-BUILD = "1"
+BUILD = "2"
 NAME = f"LingoTide-{VERSION}-{BUILD}-iphoneos-arm64-unsigned.ipa"
 BUNDLE = "Payload/Tinglan.app/"
 LICENSES = {"Licenses/" + name + ".txt" for name in (
-    "Apache-2.0", "CC-BY-4.0", "FunASR", "ONNXRuntime",
+    "Apache-2.0", "CC-BY-4.0", "CC-BY-SA-4.0", "FunASR", "ONNXRuntime",
     "ORT-Notices", "Silero", "Sources", "pyannote")}
 REQUIRED = LICENSES | {"Tinglan", "Info.plist", "PrivacyInfo.xcprivacy", "Assets.car", "Models.json"}
 DIRS = {"Payload/", BUNDLE, BUNDLE + "Licenses/"}
@@ -85,6 +85,8 @@ def check_metadata(files, sdk):
     catalog = json.loads(files["Models.json"])
     sizes = [asset["size"] for asset in catalog["assets"]]
     require(len(sizes) == 13 and sum(sizes) == 505793567, "Unexpected model catalog")
+    extras = {code: (len(rows), sum(r["size"] for r in rows)) for code, rows in catalog["additional"].items()}
+    require(extras == {"ja-en": (8, 257328884), "tl-en": (10, 389451466)}, "Unexpected optional pack")
     if "PkgInfo" in files:
         require(files["PkgInfo"] == b"APPL????", "Unexpected PkgInfo")
     require(files["Assets.car"].startswith(b"BOMStore"), "Invalid compiled assets")
@@ -129,6 +131,8 @@ def verify(path):
                     "Possible credential in bundle")
             files[name] = data
     require(REQUIRED <= files.keys(), "Missing required app resources: " + str(REQUIRED - files.keys()))
+    for flag in (b"-TinglanUITest", b"-TinglanModelUITest", b"-CorruptTestRecording", b"-SyntheticLongMeeting"):
+        require(flag not in files["Tinglan"], "Test code present in Release")
     sdk = check_binary(files["Tinglan"])
     info = check_metadata(files, sdk)
     digest = hashlib.sha256(path.read_bytes()).hexdigest()

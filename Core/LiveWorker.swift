@@ -96,12 +96,13 @@ final class LiveWorker: @unchecked Sendable {
     private var timer: DispatchSourceTimer?
     private var stopping = false, faulted = false
     private var quietPolls = 0, lastMeter = -16000
-    init(input: CaptureFeed,plan: CapturePlan,offset: Int,decoder: ConversationDecoder,
+    init(input: CaptureFeed,plan: CapturePlan,offset: Int,decoder: ConversationDecoder,recording: MeetingDraft? = nil,
          publish: @escaping @Sendable (CaptureEvent) -> Void) throws {
         try plan.verify(input.route)
         self.input = input
         self.publish = publish
         front = try AudioProcessor(plan: plan,offset: offset,makeDetector: decoder.models.makeDetector)
+        front.recording = recording
         back = DecodeQueue(decoder: decoder,publish: publish)
     }
     func start(light: Bool) {

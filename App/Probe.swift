@@ -27,11 +27,11 @@ struct ProbeScreen: View {
         showBinding = false
         chinese = lanes.first?.id ?? 0
         english = lanes.dropFirst().first?.id ?? 1
-        room.choice = .single(lane:chinese,lock:nil)
+        room.choice = .single(lane:chinese,lock:room.pair.defaultLock)
     }
     private func propose() {
         if showBinding && passed { room.choice = .separate(chinese:chinese,english:english) }
-        else { room.choice = .single(lane:lanes.first?.id ?? 0,lock:nil) }
+        else { room.choice = .single(lane:lanes.first?.id ?? 0,lock:room.pair.defaultLock) }
     }
     var body: some View {
         VStack(spacing:0) {
@@ -84,6 +84,13 @@ struct ProbeScreen: View {
                     Text(showBinding ? "需要两边分别通过试麦" : "正在确认输入信号")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
+                if !room.pair.automatic && !showBinding {
+                    Text((language ?? room.pair.first).title+"输入 · 暂停可换向 · 混说请核对")
+                        .font(.footnote).foregroundStyle(Palette.warm)
+                }
+                if room.retention.audio {
+                    Label("开始后录制原音",systemImage:"record.circle").font(.footnote.bold()).foregroundStyle(.red)
+                }
                 Button { room.begin() } label: {
                     Label(room.state.hasMeeting ? "继续会议" : "开始会议",systemImage:"play.fill")
                 }.buttonStyle(PrimaryStyle()).disabled(!canStart).accessibilityIdentifier("probe.start")
@@ -135,18 +142,17 @@ struct ProbeScreen: View {
             }.pickerStyle(.menu).accessibilityIdentifier("probe.channel")
         }
         Picker("识别语言",selection: Binding<Language?>(get:{ language },set:{ room.choice = .single(lane:singleLane,lock:$0) })) {
-            Text("中英自动").tag(Language?.none)
-            Text("中文").tag(Language?.some(.chinese))
-            Text("英语").tag(Language?.some(.english))
+            if room.pair.automatic { Text(room.pair.shortTitle+"自动").tag(Language?.none) }
+            ForEach(room.pair.languages) { lang in Text(lang.title).tag(Language?.some(lang)) }
         }.pickerStyle(.segmented).accessibilityIdentifier("probe.language")
-        Text(language.map { "锁定\($0.title)识别，翻译成\($0.target.title)。" } ?? "每段自动判断语言，中文译成英语，英语译成中文。")
+        Text(language.map { "锁定\($0.title)识别，翻译成\(room.pair.other($0).title)。" } ?? "按语段自动判断，\(room.pair.title)。")
             .font(.footnote).foregroundStyle(.secondary)
     }
     @ViewBuilder private var pairedPanel: some View {
         Text("依次靠近两个输入讲话，每次约两秒，另一边保持安静。")
             .font(.subheadline).foregroundStyle(.secondary)
-        laneMenu(.chinese,selection:$chinese,against:english)
-        laneMenu(.english,selection:$english,against:chinese)
+        laneMenu(room.pair.first,selection:$chinese,against:english)
+        laneMenu(room.pair.second,selection:$english,against:chinese)
         if chinese == english { Notice(message:"请分配两个不同的输入。") }
         else if passed { Label("两边均已独立收到声音",systemImage:"checkmark.seal.fill").foregroundStyle(Palette.accent) }
         else { Text("如果两条音量条总是同步，可能已经混音。请改用共用一路。").font(.footnote).foregroundStyle(.secondary) }

@@ -19,7 +19,20 @@ struct TinglanApp: App {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-TinglanUITest") {
             let fixture = TestDevice()
-            let simulated = MeetingCoordinator(device: fixture) { TestModels.stack() }
+            // Synthetic tests never share the production meeting library.
+            let args = ProcessInfo.processInfo.arguments
+            let nonce = args.firstIndex(of:"-HistoryNonce").flatMap { $0+1 < args.count ? UUID(uuidString:args[$0+1]) : nil }
+            let testRoot = FileManager.default.temporaryDirectory.appendingPathComponent("SyntheticMeetings",isDirectory:true)
+                .appendingPathComponent((nonce ?? UUID()).uuidString,isDirectory:true)
+                .appendingPathComponent("TinglanHistory",isDirectory:true)
+            let history = MeetingLibrary(root:testRoot)
+            #if targetEnvironment(simulator)
+            if nonce != nil, args.contains("-CorruptTestRecording"),let entry = try? history.list().first,entry.retained.audio {
+                let url = history.directory(entry.id).appendingPathComponent("voice.wav")
+                try? Data("Intentional invalid synthetic test file".utf8).write(to:url,options:.atomic)
+            }
+            #endif
+            let simulated = MeetingCoordinator(pairDevice:fixture,library:history) { pair in TestModels.stack(pair:pair) }
             _pack = State(initialValue: assets)
             _room = State(initialValue: simulated)
             testing = true
@@ -32,18 +45,21 @@ struct TinglanApp: App {
             let replay = TestDevice()
             let root = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask).first
                 ?? FileManager.default.temporaryDirectory
-            replay.sampleFile = root.appendingPathComponent("TinglanEvidence/room.wav")
+            let flags = ProcessInfo.processInfo.arguments
+            let sample = flags.contains("-JapaneseRoom") ? "japanese.wav" : flags.contains("-TagalogRoom") ? "tagalog.wav" : "room.wav"
+            replay.sampleFile = root.appendingPathComponent("TinglanEvidence/"+sample)
             device = replay
         } else { device = PhoneAudio() }
         #else
         device = PhoneAudio()
         #endif
-        let meeting = MeetingCoordinator(device: device) {
-            guard let store else { throw LocalFailure.catalog }
+        let meeting = MeetingCoordinator(pairDevice:device,library:.device) { pair in
+            guard let base = store else { throw LocalFailure.catalog }
             let work = Task.detached(priority: .userInitiated) {
+                let store = LocalStore(root:base.root,catalog:try base.catalog.selected(pair))
                 try store.requireReady()
                 try Task.checkCancellation()
-                let models = try InferenceStack(directory: store.folder)
+                let models = try InferenceStack(directory:store.folder,pair:pair)
                 try Task.checkCancellation()
                 return InferenceHandoff(models)
             }
@@ -68,7 +84,7 @@ struct TinglanApp: App {
 }
 
 enum Panel: String,Identifiable {
-    case pack, about, reading
+    case pack, about, reading, languages, retention, save, history
     var id: String { rawValue }
 }
 
@@ -133,7 +149,15 @@ struct MeetingRoot: View {
                 switch item {
                 case .pack: PackScreen(pack: pack)
                 case .about: AboutScreen()
-                case .reading: ReadingScreen(options: $reading)
+                case .reading:
+                    ReadingScreen(options:$reading)
+                        .safeAreaInset(edge:.top) { if room.isRecording { RecordingIndicator(room:room).padding(.top,8) } }
+                case .languages: LanguagesPanel(room:room,pack:pack)
+                case .retention: RetentionPanel(room:room)
+                case .save: SavePanel(room:room)
+                case .history:
+                    if let store = room.library { HistoryPanel(library:store) }
+                    else { Notice(message:ArchiveError.unavailable.localizedDescription) }
                 }
                 if scene != .active { PrivacyCover() }
             }

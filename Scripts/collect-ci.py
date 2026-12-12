@@ -95,8 +95,16 @@ if not (out / "first-launch.png").is_file():
     sys.exit("No normal launch capture")
 require("Core", "core.log", ["testInferenceHandoffCanOnlyBeTakenOnce",
                              "testIndependentVoicesVersusDelayedLeakAndMirrors",
-                             "testPacedDualFixtureDeliversBothLanguages"], 54)
+                             "testPacedDualFixtureDeliversBothLanguages",
+                             "testFullDiskPreflightFailThenPartialAudioAndRetry",
+                             "testRecordedTimeAfterPauseAndDifferentSampleRateAndChannel",
+                             "test605FinalsSurviveLiveLimitAndReopenForBothSaveChoices"], 68)
 require("Tinglan", "test.log", ["testFirstLaunchWithoutOverrides", "testMainEntryAndReview", "testMissingPackNeverStarts", "testDeniedMicrophone",
-                                "testDualRoutingAndBinding", "testLargeDynamicType"], 6)
+                                "testDualRoutingAndBinding", "testLargeDynamicType",
+                                "testSaveRestartPlaySeekAndDeleteWithoutMicOrModels", "test605FinalsPersistAcrossTermination",
+                                "testDiscardAndDamageLeaveNoPlayableFile", "testRecoverInterruptedDraftAfterProcessTermination",
+                                "testLanguageSelectionAndExplicitDirection"], 11)
 if os.environ.get("WANT_MODELS") == "true":
-    require("Models", "model-test.log", ["testSyntheticWaveThroughActualLocalModels"], 1)
+    require("Models", "model-test.log", ["testSyntheticWaveThroughActualLocalModels",
+        "testJapaneseAndEnglishRealModelsBothWays", "testTagalogToEnglishRealModels",
+        "testEnglishToTagalogRealModels"], 4)

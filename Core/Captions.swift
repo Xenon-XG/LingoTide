@@ -1,6 +1,6 @@
 import Foundation
 
-struct Caption: Identifiable, Equatable, Sendable {
+struct Caption: Identifiable, Equatable, Sendable, Codable {
     let id: UUID
     let lane: Int
     let start: Int
@@ -13,6 +13,8 @@ struct Caption: Identifiable, Equatable, Sendable {
     var flags: Set<Review>
     var stable: String = ""
     var waiting: Bool = true
+    var destination: Language? = nil
+    var target: Language { destination ?? source.target }
     var interrupted: Bool { !final && flags.contains(.gap) }
     var settled: Bool { final || interrupted }
     var speakerName: String { speaker.map { "发言人 \($0)" } ?? "发言人待定" }
@@ -95,14 +97,17 @@ final class InferenceStack {
     let interpreter: Translating
     let makeDetector: () throws -> SpeechDetecting
     let optimized: Bool
-    init(directory: URL) throws {
-        acoustic = try LocalAcoustics(at: directory)
-        let local = try LocalInterpreter(at: directory)
+    let pair: MeetingPair
+    init(directory: URL,pair: MeetingPair = .chineseEnglish) throws {
+        self.pair = pair
+        acoustic = try LocalAcoustics(at:directory,pair:pair)
+        let local = try LocalInterpreter(at:directory,pair:pair)
         interpreter = local
         optimized = local.optimized
         makeDetector = { try VoiceDetector(at: directory) }
     }
-    init(acoustic: AcousticRecognizing, interpreter: Translating, detector: @escaping () throws -> SpeechDetecting) {
+    init(acoustic: AcousticRecognizing, interpreter: Translating, pair: MeetingPair = .chineseEnglish, detector: @escaping () throws -> SpeechDetecting) {
+        self.pair = pair
         self.acoustic = acoustic
         self.interpreter = interpreter
         self.makeDetector = detector
@@ -179,7 +184,7 @@ final class ConversationDecoder {
             if slice.isFinal { emit(.discard(slice.id)) }
             return
         }
-        let direction = Direction.resolve(h,forced: slice.lock,previous: previous[slice.lane])
+        let direction = Direction.resolve(h,forced: slice.lock,previous: previous[slice.lane],pair:models.pair)
         let language = direction.source
         var flags = slice.flags.union(direction.flags)
         var number: Int?
@@ -200,7 +205,7 @@ final class ConversationDecoder {
         }
         let shouldTranslate = slice.isFinal || (!light && (priorDraft != nil || h.text.count >= 5))
         let row = Caption(id: slice.id,lane: slice.lane,start: slice.start,end: slice.end,source: language,
-                          speaker: number,original: h.text,final: slice.isFinal,flags: flags,waiting: shouldTranslate)
+                          speaker: number,original: h.text,final: slice.isFinal,flags: flags,waiting: shouldTranslate,destination:models.pair.other(language))
         emit(.original(row))
         guard shouldTranslate else { return }
         do {

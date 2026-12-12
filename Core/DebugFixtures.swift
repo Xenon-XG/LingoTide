@@ -47,11 +47,12 @@ final class TestDevice: AudioDevice {
             // Match a microphone tap: a busy main actor (alert, screenshot,
             // accessibility query) must not stop the synthetic sample clock.
             // Capture only this session's ring, never the next open device.
+            let textOnly = ProcessInfo.processInfo.arguments.contains("-SyntheticLongMeeting") && switches >= 2
             pulse = Task.detached(priority: .userInitiated) { [input] in
                 var frame = 0
                 while !Task.isCancelled {
                     let part = frame%116
-                    Self.send(part<43 ? 0 : part>=58 && part<101 ? n-1 : -1, to: input)
+                    Self.send(textOnly ? -1 : part<43 ? 0 : part>=58 && part<101 ? n-1 : -1, to: input)
                     frame += 1
                     do { try await Task.sleep(nanoseconds:32_000_000) } catch { break }
                 }
@@ -61,9 +62,12 @@ final class TestDevice: AudioDevice {
     }
     // This path is only used by the optional simulator integration test. It
     // does not bypass the real on-disk model catalog or the inference stack.
-    // Accept exactly one known synthetic clip, never arbitrary user recordings.
+    // Accept only the three fixed synthetic test clips, never arbitrary recordings.
     private func digital(_ path: URL) throws -> CaptureFeed {
-        guard try LocalStore.digest(path) == "16107d43f1971df18a4b28563091bb8151b0b4b3279b53f97f7c99bc800f4311"
+        let digest = try LocalStore.digest(path)
+        let japanese = "7431916c1d920ba255daf1615a8e3c755081717d493c77f2af3996b31dcb13dc"
+        guard ["16107d43f1971df18a4b28563091bb8151b0b4b3279b53f97f7c99bc800f4311",japanese,
+               "de97f82b0ab4f41701c96596724e3cd018318d6d9710a818ed0b85eb210f483d"].contains(digest)
           else { throw LocalFailure.unsafeFile }
         let clip = try PCM(path)
         guard clip.rate == 16000,clip.channels.count == 1 else { throw LocalFailure.audio }
@@ -75,7 +79,9 @@ final class TestDevice: AudioDevice {
         let input = CaptureFeed(route:route,ring:ring)
         active = route
         feed = input
-        pulse = Task.detached(priority: .userInitiated) { [ring, samples = clip.channels[0]] in
+        let excerpt = digest == japanese && ProcessInfo.processInfo.arguments.contains("-EnglishExcerpt")
+        let samples = excerpt ? Array(clip.channels[0].suffix(58744)) : clip.channels[0]
+        pulse = Task.detached(priority: .userInitiated) { [ring,samples] in
             let start = DispatchTime.now().uptimeNanoseconds
             var step: UInt64 = 0
             while !Task.isCancelled {
@@ -125,19 +131,34 @@ enum TestModels {
         func reset() {}
     }
     private final class Voice: AcousticRecognizing {
+        let pair:MeetingPair
+        init(_ pair:MeetingPair) { self.pair = pair }
         func transcribe(_ samples: [Float],lock: Language?) throws -> Hypothesis {
             if lock == .english { return Hypothesis(text:"Please send the report.",detected:.english) }
-            return Hypothesis(text:"会议下午三点开始。",detected:.chinese)
+            switch pair.first {
+            case .japanese: return Hypothesis(text:"会議は午後三時に始まります。",detected:.japanese)
+            case .tagalog: return Hypothesis(text:"Magsisimula ang pulong ng alas tres.",detected:.tagalog)
+            default: return Hypothesis(text:"会议下午三点开始。",detected:.chinese)
+            }
         }
         func embedding(_ samples: [Float]) throws -> [Float] {
             [Float(1)]+Array(repeating:Float(0),count:191)
         }
     }
     private final class Bilingual: Translating {
+        let pair:MeetingPair
+        init(_ pair:MeetingPair) { self.pair = pair }
         func translate(_ text: String,from language: Language,beam: Int) throws -> Translation {
-            Translation(text:language == .chinese ? "The meeting starts at three." : "请发送报告。")
+            if language != .english { return Translation(text:"The meeting starts at three.") }
+            switch pair.first {
+            case .japanese: return Translation(text:"報告書を送ってください。")
+            case .tagalog: return Translation(text:"Ipadala ang ulat.")
+            default: return Translation(text:"请发送报告。")
+            }
         }
     }
-    static func stack() -> InferenceStack { InferenceStack(acoustic:Voice(),interpreter:Bilingual(),detector:{ Gate() }) }
+    static func stack(pair:MeetingPair = .chineseEnglish) -> InferenceStack {
+        InferenceStack(acoustic:Voice(pair),interpreter:Bilingual(pair),pair:pair,detector:{ Gate() })
+    }
 }
 #endif

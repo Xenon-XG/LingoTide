@@ -87,15 +87,15 @@ public enum ReplaySuite {
         print("Verified", result.present.count,"files",result.installedBytes(catalog),"bytes")
         try store.requireReady()
     }
-    public static func run(_ args: [String]) throws {
-        guard args.count >= 4 else { throw LocalFailure.notPrepared }
-        let catalog = try ModelCatalog.load(URL(fileURLWithPath: args[0]))
+    public static func run(_ args: [String],pairID: String = "zh-en",lock:String? = nil) throws {
+        guard args.count >= 4, let pair = MeetingPair(rawValue:pairID) else { throw LocalFailure.notPrepared }
+        let catalog = try ModelCatalog.load(URL(fileURLWithPath:args[0])).selected(pair)
         let folder = URL(fileURLWithPath: args[1],isDirectory: true)
         let store = LocalStore(root: folder,catalog: catalog)
         let before = now()
         for asset in catalog.assets { try store.validate(folder.appendingPathComponent(asset.file),asset) }
         let verified = now()
-        let models = try InferenceStack(directory: folder)
+        let models = try InferenceStack(directory:folder,pair:pair)
         let loaded = now()
         var trials = [Trial]()
         for file in args.dropFirst(3) {
@@ -108,8 +108,10 @@ public enum ReplaySuite {
                         hardwareChannels: n,clientChannels: n,dualMode: false,channelMapAccepted: true)
             var proof = MicProof(route: route)
             pcm.frames { data in proof.observe(levels: data.map(Meter.measure),frames: data[0].count) }
-            let input: InputChoice = n == 1 ? .single(lane: 0, lock: nil) : .separate(chinese: 0,english: 1)
-            guard let plan = try? CapturePlan(input,proof: proof,current: route) else {
+            let forced = pair.languages.first { $0.tag == lock }
+            guard lock == nil || (forced != nil && n == 1) else { throw LocalFailure.notPrepared }
+            let input: InputChoice = n == 1 ? .single(lane:0,lock:forced ?? pair.defaultLock) : .separate(chinese: 0,english: 1)
+            guard let plan = try? CapturePlan(input,proof:proof,current:route,pair:pair) else {
                 trials.append(Trial(file: inputURL.lastPathComponent,duration: seconds,blocked: true,
                     samples: pcm.channels[0].count,seconds: 0,drafts: 0,partialTranslations: 0,orphanDrafts: 0,final: []))
                 print(inputURL.lastPathComponent,"rejected by channel proof")

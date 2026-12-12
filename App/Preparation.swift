@@ -10,21 +10,44 @@ struct Home: View {
     @Environment(\.openURL) private var openURL
     var body: some View {
         ScrollView {
-            VStack(alignment:.leading,spacing:18) {
+            VStack(alignment:.leading,spacing:14) {
                 HStack(spacing:11) {
                     BrandMark().frame(width:39,height:39)
                     Text("听澜").font(.title2.bold())
                     Spacer()
+                    Button { room.acknowledgeSaved(); panel = .history } label: {
+                        Label("会议历史",systemImage:"clock.arrow.circlepath").font(.subheadline.weight(.semibold))
+                            .frame(minHeight:44)
+                    }.accessibilityIdentifier("home.history")
                     ToolButton(symbol:"info.circle",label:"使用与隐私") { panel = .about }
                         .accessibilityIdentifier("home.about")
                 }
-                Hero()
-                Text("会前检查").font(.title3.bold()).padding(.top,5)
+                if let saved = room.lastSaved {
+                    Button { room.acknowledgeSaved(); panel = .history } label: {
+                        HStack {
+                            Label("已保存「\(saved.displayTitle)」",systemImage:"checkmark.circle.fill")
+                                .lineLimit(2).multilineTextAlignment(.leading)
+                            Spacer()
+                            Text("查看")
+                        }.font(.subheadline.bold()).padding(12).frame(maxWidth:.infinity)
+                            .background(Palette.accent.opacity(0.09),in:RoundedRectangle(cornerRadius:15))
+                    }.accessibilityIdentifier("home.saved")
+                }
+                Button { panel = .languages } label: { Hero(pair:room.pair) }
+                    .buttonStyle(.plain).accessibilityLabel("切换会议语言").accessibilityValue(room.pair.title)
+                    .accessibilityIdentifier("home.languages")
+                HStack {
+                    Text("会前检查").font(.title3.bold())
+                    Spacer()
+                    if room.retention.audio {
+                        Label("已选录音",systemImage:"record.circle").font(.subheadline.bold()).foregroundStyle(.red)
+                    }
+                }
                 Surface {
                     Button { panel = .pack } label: {
                         HStack {
                             RowTitle(icon: "arrow.down.circle",title:"离线模型",
-                                     detail: usable ? "13 个文件已校验" : "\(pack.status) · \(megabytes(pack.total))")
+                                     detail: usable ? "\(pack.store?.catalog.assets.count ?? 0) 个文件已校验" : "\(pack.status) · \(megabytes(pack.total))")
                             Spacer(minLength:2)
                             if usable { Image(systemName:"checkmark.circle.fill").foregroundStyle(Palette.accent) }
                             Image(systemName:"chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
@@ -45,9 +68,20 @@ struct Home: View {
                         }
                     }
                     Divider()
+                    Button { panel = .retention } label: {
+                        HStack {
+                            RowTitle(icon:room.retention.audio ? "waveform" : "externaldrive",
+                                     title:"本次保存",detail:room.retention.label)
+                            Spacer(minLength:2)
+                            Image(systemName:"chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityIdentifier("home.retention")
+                        .accessibilityValue(room.retention.label)
+                        .disabled(room.library == nil)
+                    Divider()
                     Button { room.setConsent(!room.state.consent) } label: {
                         HStack(spacing: 12) {
-                            Text("已告知与会者并获得同意").font(.subheadline.weight(.medium))
+                            Text(room.retention.audio ? "已获所有与会者同意收音并录音" : room.retention.text ? "已获同意收音并保存字幕" : "已告知与会者并获得同意").font(.subheadline.weight(.medium))
                                 .multilineTextAlignment(.leading)
                                 .fixedSize(horizontal:false,vertical:true)
                             Spacer(minLength: 0)
@@ -60,13 +94,13 @@ struct Home: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("home.consent")
-                    .accessibilityLabel("已告知与会者并获得同意")
+                    .accessibilityLabel(room.retention.audio ? "已获所有与会者同意收音并录音" : room.retention.text ? "已获同意收音并保存字幕" : "已告知与会者并获得同意")
                     .accessibilityValue(room.state.consent ? "已确认" : "未确认")
                     .accessibilityHint(room.state.consent ? "取消确认" : "确认后方可试麦")
                 }
                 if let message = room.notice { Notice(message:message) }
                 if room.state.thermalCritical { Notice(message:LocalFailure.thermal.localizedDescription) }
-                Label("离开前台即暂停。仅在本次会议中保留文字，清空后无法恢复。",systemImage:"lock.shield")
+                Label(room.retention.enabled ? "离开前台暂停。已选内容将写入受保护的本机草稿，结束时可删除。" : "默认不录音。字幕仅在内存中暂存，结束时可选择保存。",systemImage:"lock.shield")
                     .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                     .padding(.horizontal,4)
             }.padding(.horizontal,20).padding(.top,8).padding(.bottom,24)
@@ -97,21 +131,22 @@ struct Home: View {
 }
 
 private struct Hero: View {
+    let pair:MeetingPair
     var body: some View {
-        VStack(alignment:.leading,spacing:14) {
+        VStack(alignment:.leading,spacing:7) {
             HStack {
-                Text("双语会议").font(.title2.bold())
+                Label("切换会议语言",systemImage:"chevron.down").font(.subheadline.bold())
                 Spacer()
                 Label("本机处理",systemImage:"iphone").font(.caption.bold()).foregroundStyle(Palette.foam)
             }
-            WaveTrace().frame(height:59).padding(.horizontal,-22)
+            WaveTrace().frame(height:36).padding(.horizontal,-20)
             ViewThatFits(in:.horizontal) {
-                HStack { Text("简体中文"); Spacer(); Image(systemName:"arrow.left.arrow.right"); Spacer(); Text("English") }
+                HStack { Text(pair.left); Spacer(); Image(systemName:"arrow.left.arrow.right"); Spacer(); Text("English") }
                     .font(.title2.bold())
-                VStack(alignment:.leading) { Text("简体中文"); Label("English",systemImage:"arrow.up.arrow.down") }
+                VStack(alignment:.leading) { Text(pair.left); Label("English",systemImage:"arrow.up.arrow.down") }
                     .font(.title3.bold())
             }
-        }.foregroundStyle(.white).padding(22)
+        }.frame(maxWidth:.infinity,alignment:.leading).foregroundStyle(.white).padding(18)
             .background(LinearGradient(colors:[Palette.sea,Palette.ink],startPoint:.topLeading,endPoint:.bottomTrailing),
                         in: RoundedRectangle(cornerRadius:26,style:.continuous))
             .clipShape(RoundedRectangle(cornerRadius:26,style:.continuous))
@@ -134,10 +169,11 @@ struct PackScreen: View {
                 VStack(alignment:.leading,spacing:18) {
                     Surface {
                         HStack {
-                            Text("中英双向").font(.title3.bold())
+                            Text(pack.pair.shortTitle+"双向").font(.title3.bold())
                             Spacer()
                             StatePill(text:pack.status,color:pack.ready ? Palette.accent : Palette.warm)
                         }
+                        Text(pack.pair.guide).font(.subheadline).foregroundStyle(.secondary)
                         ProgressView(value:percent).tint(Palette.accent)
                         Text("\(megabytes(pack.progress?.received ?? pack.installed)) / \(megabytes(pack.total))")
                             .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
@@ -159,12 +195,12 @@ struct PackScreen: View {
                                 .accessibilityIdentifier("pack.check")
                         }
                     }
-                    Text("仅点按下载时，听澜会连接 Hugging Face、GitHub 及其文件分发服务。下载方会看到网络地址与模型请求。可使用本机文件夹导入。建议预留 1 GB。")
+                    Text("仅点按下载时，听澜会连接 Hugging Face、GitHub 及其文件分发服务。下载方会看到网络地址与模型请求。可使用本机文件夹导入。各语言共用一套通用语音文件。建议预留 1 GB。")
                         .font(.footnote).foregroundStyle(.secondary)
                     if let store = pack.store {
                         Surface {
                             Text("文件清单  ·  v\(store.catalog.version)").font(.headline)
-                            ForEach(["asr","vad","turn","speaker","zh-en","en-zh"],id:\.self) { role in
+                            ForEach(pack.roles,id:\.self) { role in
                                 let group = store.catalog.assets.filter { $0.role == role }
                                 let damaged = group.contains { pack.report.damaged.contains($0.file) }
                                 let complete = group.allSatisfy { pack.report.present.contains($0.file) }
@@ -194,7 +230,7 @@ struct PackScreen: View {
                     NavigationLink { CreditsScreen() } label: { Label("模型来源与许可",systemImage:"doc.text") }
                         .frame(minHeight:44)
                     if pack.installed > 0 || !pack.report.damaged.isEmpty {
-                        Button("删除本机模型",role:.destructive) { confirmErase = true }
+                        Button("删除本语言包",role:.destructive) { confirmErase = true }
                             .frame(maxWidth:.infinity,minHeight:48).disabled(pack.action != nil)
                             .accessibilityIdentifier("pack.erase")
                     }
@@ -207,10 +243,10 @@ struct PackScreen: View {
                     if case .success(let url) = result { pack.execute(.folder(url)) }
                     else { pack.failedImport() }
                 }
-                .alert("删除语音、说话人及中英翻译模型？",isPresented:$confirmErase) {
-                    Button("删除所有模型",role:.destructive) { pack.execute(.erase) }
+                .alert("删除"+pack.pair.shortTitle+"离线包？",isPresented:$confirmErase) {
+                    Button("删除本语言包",role:.destructive) { pack.execute(.erase) }
                     Button("取消",role:.cancel) {}
-                } message: { Text("下次开会前需要重新下载或导入。") }
+                } message: { Text("其他语言仍在使用的语音文件会保留，会议历史不受影响。本语言下次开会前需要重新准备。") }
                 .alert("从公开模型站点下载？",isPresented:$confirmDownload) {
                     Button("确认下载") { pack.execute(.fetch) }
                         .accessibilityIdentifier("pack.confirmDownload")
@@ -231,10 +267,10 @@ struct AboutScreen: View {
                 VStack(alignment:.leading,spacing:18) {
                     Surface {
                         RowTitle(icon:"person.3",title:"让大家知道",detail:"征得与会者同意后再试麦。尽量把设备放在桌面中央，避开空调出风口、摩擦和扬声器。")
-                        RowTitle(icon:"waveform",title:"选择输入",detail:"同一支麦克风可自动判断中英，也可以锁定语言。独立输入需两边分别试麦。")
+                        RowTitle(icon:"waveform",title:"选择输入",detail:"中英、日英可以自动判断或锁定。菲英须指定语言，单路可暂停换向。分开输入前须分别试麦。")
                         RowTitle(icon:"captions.bubble",title:"看清字幕状态",detail:"临时字幕会随上下文修订。点按字幕可看原文、译文和复核提示。请核对金额、姓名和日期。")
                         RowTitle(icon:"person.2",title:"匿名编号",detail:"只在本场按声音相似度分组，可能合并或拆错。标注待核的编号仅供参考。多人同声时可能只收到较响的一人。")
-                        RowTitle(icon:"lock.shield",title:"保留在手机上",detail:"本地处理，不写录音、不上传字幕。仅在内存中保留最近 600 条字幕。结束后可回看，清空或退出应用进程后消失。")
+                        RowTitle(icon:"lock.shield",title:"保留在手机上",detail:"保存与录音默认关闭，可分别选择。录音须获同意，不含试麦和暂停。已选内容会写入本机草稿，意外中止可能留下部分。会后可回看、回听或连同原音删除。没有上传和 iCloud 备份。")
                     }
                     NavigationLink { CreditsScreen() } label: {
                         Label("模型来源与许可",systemImage:"doc.text").frame(minHeight:44)
@@ -254,9 +290,11 @@ struct CreditsScreen: View {
                 Text("Silero VAD · Silero Team · MIT\nCAM++ 中英模型 · iic / 3D-Speaker · Apache 2.0\n采用 k2-fsa 的 ONNX 转换。")
                 Text("pyannote/segmentation-3.0 · CNRS · MIT\n采用 onnx-community 的公开 ONNX 转换。")
                 Text("OPUS-MT · Helsinki-NLP，Jörg Tiedemann 与 Santhosh Thottingal。Xenova 量化转换。中译英 CC BY 4.0，英译中 Apache 2.0。听澜在内存中优化输出投影。")
+                Text("日译英 · Helsinki-NLP OPUS-MT / Xenova · Apache 2.0\n英译日 · staka FuguMT / Kadonox · CC BY-SA 4.0")
+                Text("菲律宾语 FastConformer · NCSpeech / OpenVoiceOS / AladdinChen · CC BY 4.0\n菲英互译 · Helsinki-NLP OPUS-MT / HackitzLabs · Apache 2.0")
             }
             Section("许可文本与出处") {
-                ForEach(["Sources","FunASR","Apache-2.0","CC-BY-4.0","Silero","pyannote","ONNXRuntime","ORT-Notices"],id:\.self) { name in
+                ForEach(["Sources","FunASR","Apache-2.0","CC-BY-4.0","CC-BY-SA-4.0","Silero","pyannote","ONNXRuntime","ORT-Notices"],id:\.self) { name in
                     NavigationLink(name) { LicenseText(name: name) }
                 }
             }

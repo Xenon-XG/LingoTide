@@ -13,7 +13,7 @@
     <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
     <key>LSRequiresIPhoneOS</key><true/>
     <key>NSMicrophoneUsageDescription</key>
-    <string>听澜在试麦和会议期间使用麦克风，在本机生成双语字幕并区分发言人。请先获得与会者同意。</string>
+    <string>听澜在试麦和会议期间使用麦克风，在本机生成双语字幕并区分发言人。原音只在会前选择录制时保存。请先取得与会者同意。</string>
     <key>UILaunchScreen</key><dict/>
     <key>UIApplicationSceneManifest</key>
     <dict><key>UIApplicationSupportsMultipleScenes</key><false/><key>UISceneConfigurations</key><dict/></dict>

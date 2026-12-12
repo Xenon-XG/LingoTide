@@ -2,7 +2,7 @@
 #include <numeric>
 
 namespace {
-constexpr int hiddenSize=512, layers=6, vocab=65001;
+constexpr int hiddenSize=512, layers=6;
 struct Beam {
     std::vector<int64_t> sequence;
     float score=0;
@@ -37,19 +37,24 @@ bool loop(const std::vector<int64_t> &s, int tok) {
 }
 
 struct TLTranslator {
+    const int vocab;
     bool optimized=false;
     Ort::Session encoder,decoder;
     const TensorNames inputs{true}, outputs{false};
-    explicit TLTranslator(const std::string &prefix):
+    explicit TLTranslator(const std::string &prefix, int size): vocab(size),
         encoder(tl::session(prefix+"-enc.onnx",2)),decoder(tl::projection::decoder(prefix+"-dec.onnx",optimized)) {
         if (decoder.GetInputCount()!=inputs.ptr.size() || decoder.GetOutputCount()!=outputs.ptr.size())
             throw std::runtime_error("wrong decoder");
+        auto dims=decoder.GetOutputTypeInfo(0).GetTensorTypeAndShapeInfo().GetShape();
+        if (dims.size()!=3 || dims.back()!=vocab) throw std::runtime_error("wrong vocabulary");
     }
     Beam infer(const int64_t *src, int n, int limit, int width) {
         std::vector<int64_t> mask(n*width,1);
         const char *keys[]={"input_ids","attention_mask"}, *y[]={"last_hidden_state"};
         Ort::Value values[]={tl::tensor(const_cast<int64_t *>(src),{1,n}),tl::tensor(mask.data(),{1,n})};
         auto encoded=encoder.Run(Ort::RunOptions{nullptr},keys,values,2,y,1);
+        if (encoded[0].GetTensorTypeAndShapeInfo().GetElementCount()!=size_t(n*hiddenSize))
+            throw std::runtime_error("invalid encoder state");
         const auto *single=encoded[0].GetTensorData<float>();
         std::vector<float> context(n*hiddenSize*width);
         for(int j=0;j<width;++j) std::copy_n(single,n*hiddenSize,context.data()+j*n*hiddenSize);
@@ -133,15 +138,23 @@ struct TLTranslator {
     }
 };
 
-TLTranslator *tl_translator_open(const char *directory, int32_t lang) {
-    if (!directory || (lang!=3 && lang!=4)) return nullptr;
-    try { return new TLTranslator(std::string(directory)+(lang==3?"/zh-en":"/en-zh")); }
+TLTranslator *tl_translator_open(const char *directory, int32_t from, int32_t to, int32_t size) {
+    if (!directory || size<30000 || size>80000) return nullptr;
+    const char *path=nullptr;
+    if (from==3 && to==4) path="/zh-en";
+    if (from==4 && to==3) path="/en-zh";
+    if (from==11 && to==4) path="/ja-en";
+    if (from==4 && to==11) path="/en-ja";
+    if (from==100 && to==4) path="/tl-en";
+    if (from==4 && to==100) path="/en-tl";
+    if (!path) return nullptr;
+    try { return new TLTranslator(std::string(directory)+path,size); }
     catch (...) {return nullptr;}
 }
 int32_t tl_translate(TLTranslator *net, const int64_t *input, int32_t n, int64_t *output, int32_t capacity,
                      int32_t width, float *meanLogProbability, int32_t *complete) {
     if (!net || !input || !output || !complete || !meanLogProbability || capacity<2 || capacity>192 ||
-        width<1 || width>4 || n<1 || n>256 || std::any_of(input,input+n,[](auto i){return i<0 || i>=vocab;}))
+        width<1 || width>4 || n<1 || n>256 || std::any_of(input,input+n,[net](auto i){return i<0 || i>=net->vocab;}))
         return -1;
     try {
         auto b=net->infer(input,n,std::min(capacity,3*n+14),width);

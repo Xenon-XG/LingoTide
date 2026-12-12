@@ -39,12 +39,17 @@ struct ModelAsset: Codable, Equatable, Sendable, Identifiable {
     var id: String { file }
     var label: String {
         switch role {
-        case "asr": return "中英语音识别"
+        case "asr": return "多语语音识别"
         case "speaker": return "匿名说话人区分"
         case "vad": return "语音分段"
         case "turn": return "换人与重叠检测"
         case "zh-en": return "中文译英语"
         case "en-zh": return "英语译中文"
+        case "ja-en": return "日语译英语"
+        case "en-ja": return "英语译日语"
+        case "tl-en": return "菲律宾语译英语"
+        case "en-tl": return "英语译菲律宾语"
+        case "fil": return "菲律宾语语音识别"
         default: return "模型文件"
         }
     }
@@ -59,17 +64,46 @@ struct ModelCatalog: Codable, Sendable {
         "zh-en-enc.onnx", "zh-en-dec.onnx", "zh-en-source.spm", "zh-en-vocab.json",
         "en-zh-enc.onnx", "en-zh-dec.onnx", "en-zh-source.spm", "en-zh-vocab.json"
     ]
+    static let shared: Set<String> = ["sensevoice.onnx","tokens.txt","campplus.onnx","silero_vad.onnx","segment.onnx"]
+    var additional: [String:[ModelAsset]]? = nil
+
+    static func translationFiles(_ pair: MeetingPair) -> Set<String> {
+        var names = Set(pair.languages.flatMap { source in
+            ["enc.onnx","dec.onnx","source.spm","vocab.json"].map { pair.prefix(source) + "-" + $0 }
+        })
+        if pair == .tagalogEnglish { names.formUnion(["fil.onnx","fil-tokens.txt"]) }
+        return names
+    }
+    private static func valid(_ rows:[ModelAsset],expected files:Set<String>) -> Bool {
+        rows.count == files.count && Set(rows.map(\.file)) == files &&
+            rows.allSatisfy { asset in
+                asset.size > 0 && asset.size < 300_000_000 &&
+                asset.sha256.utf8.count == 64 && asset.sha256.allSatisfy(\.isHexDigit) &&
+                ["github.com","huggingface.co"].contains(asset.url.host ?? "") &&
+                approved(asset.url)
+            }
+    }
+    // Optional packs share the five speech files. A missing optional pack
+    // does not make the default pair unavailable.
+    func selected(_ pair: MeetingPair) throws -> Self {
+        if pair == .chineseEnglish { return self }
+        guard let rows = additional?[pair.rawValue],
+              Self.valid(rows,expected: Self.translationFiles(pair)),
+              rows.allSatisfy({ item in
+                  if item.role == "fil" { return pair == .tagalogEnglish && ["fil.onnx","fil-tokens.txt"].contains(item.file) }
+                  return pair.languages.contains { pair.prefix($0) == item.role && item.file.hasPrefix(item.role+"-") }
+              }) else {
+            throw LocalFailure.catalog
+        }
+        let common = assets.filter { Self.shared.contains($0.file) }
+        guard Self.valid(common,expected:Self.shared) else { throw LocalFailure.catalog }
+        return Self(version:version,runtime:runtime,assets:common+rows)
+    }
     // Only called on the catalog shipped with this build. Imported media cannot
     // supply a manifest, override URLs or change the required SHA-256 values.
     static func load(_ url: URL) throws -> Self {
         guard let catalog = try? JSONDecoder().decode(Self.self, from: Data(contentsOf: url)),
-              catalog.assets.count == expected.count, Set(catalog.assets.map(\.file)) == expected,
-              catalog.assets.allSatisfy({ asset in
-                  asset.size > 0 && asset.size < 300_000_000 &&
-                  asset.sha256.utf8.count == 64 && asset.sha256.allSatisfy(\.isHexDigit) &&
-                  ["github.com","huggingface.co"].contains(asset.url.host ?? "") &&
-                  approved(asset.url)
-              }) else { throw LocalFailure.catalog }
+              valid(catalog.assets,expected:expected) else { throw LocalFailure.catalog }
         guard catalog.runtime == String(cString: tl_runtime_version()), catalog.version == "1.0.0" else {
             throw LocalFailure.incompatible
         }
@@ -174,6 +208,23 @@ struct LocalStore: Sendable {
         guard root.isFileURL, root.pathComponents.count >= 3, root.lastPathComponent == "TinglanModels" else {
             throw LocalFailure.unsafeFile
         }
-        if fs.fileExists(atPath: root.path) { try fs.removeItem(at: root) }
+        guard fs.fileExists(atPath:folder.path) else { return }
+        guard (try fs.attributesOfItem(atPath:folder.path)[.type] as? FileAttributeType) == .typeDirectory else {
+            throw LocalFailure.unsafeFile
+        }
+        let selected = Set(catalog.assets.map(\.file))
+        let all = MeetingPair.allCases.reduce(into:Set<String>()) { $0.formUnion(ModelCatalog.translationFiles($1)) }
+        let otherPairExists = all.subtracting(selected).contains { fs.fileExists(atPath:folder.appendingPathComponent($0).path) }
+        for asset in catalog.assets {
+            guard !otherPairExists || !ModelCatalog.shared.contains(asset.file) else { continue }
+            let path = target(asset)
+            guard path.deletingLastPathComponent().standardizedFileURL.path == folder.standardizedFileURL.path,
+                  asset.file == (asset.file as NSString).lastPathComponent, ![".",".."].contains(asset.file) else {
+                throw LocalFailure.unsafeFile
+            }
+            if fs.fileExists(atPath:path.path) { try fs.removeItem(at:path) }
+        }
+        if try fs.contentsOfDirectory(atPath:folder.path).isEmpty { try fs.removeItem(at:folder) }
+        if try fs.contentsOfDirectory(atPath:root.path).isEmpty { try fs.removeItem(at:root) }
     }
 }

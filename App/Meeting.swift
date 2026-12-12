@@ -108,17 +108,18 @@ struct MeetingScreen: View {
             .sheet(item:$detail) { row in
                 ZStack {
                     CaptionDetail(row:room.captions.rows.first(where:{ $0.id == row.id }) ?? row)
+                        .safeAreaInset(edge:.top) { if room.isRecording { RecordingIndicator(room:room).padding(.top,8) } }
                     if scene != .active { PrivacyCover() }
                 }
             }
             .alert("结束本次会议？",isPresented:$confirmEnd) {
                 Button("结束并回看",role:.destructive) { room.finish() }.accessibilityIdentifier("meeting.confirmEnd")
                 Button("继续",role:.cancel) {}
-            } message: { Text("将停止收音。文字只保留在本次运行中。") }
-            .alert("清空本场字幕？",isPresented:$confirmClear) {
+            } message: { Text(room.isRecording ? "正在录音。结束后停止录制，可选择保留字幕和原音，或不保存本次。" : "结束后停止收音，可选择保存或清空本场。") }
+            .alert("不保存本次会议？",isPresented:$confirmClear) {
                 Button("清空并返回",role:.destructive) { room.clear() }.accessibilityIdentifier("review.confirmClear")
                 Button("取消",role:.cancel) {}
-            } message: { Text("清空后无法恢复。听澜没有保存原始录音。") }
+            } message: { Text("本场字幕、原音和草稿会一起删除，无法恢复。") }
     }
 
     private var top: some View {
@@ -127,6 +128,7 @@ struct MeetingScreen: View {
                 StatePill(text:title,color:phase == .paused ? Palette.warm : Palette.accent)
                     .accessibilityIdentifier("meeting.state")
                 Text(TimeLabel.format(room.elapsed)).font(.body.monospacedDigit().weight(.medium))
+                if !reviewing { RecordingIndicator(room:room) }
                 Spacer(minLength:2)
                 ToolButton(symbol:"textformat.size",label:"阅读设置") { panel = .reading }
                     .accessibilityIdentifier("meeting.reading")
@@ -145,7 +147,7 @@ struct MeetingScreen: View {
                     }
                 }
             } else if reviewing {
-                Text("已停止收音 · 仅保留最近 600 条，清空后无法恢复")
+                Text(room.retention.audio ? "已停止收音 · 保存后可在会议历史中回听" : "已停止收音 · 未录音 · 可选择保存字幕")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }.padding(.horizontal,20).padding(.top,9).padding(.bottom,11)
@@ -162,6 +164,13 @@ struct MeetingScreen: View {
             } else if room.state.interruption {
                 Text("等待系统释放音频输入").font(.caption).foregroundStyle(.secondary)
             } else if room.canResume {
+                if room.canChangeLock {
+                    Picker("继续时的输入语言",selection:Binding<Language?>(
+                        get:{ room.plan?.bindings.first?.lock },set:{ room.changeLock($0) })) {
+                        if room.pair.automatic { Text("自动").tag(Language?.none) }
+                        ForEach(room.pair.languages) { lang in Text(lang.title).tag(Language?.some(lang)) }
+                    }.pickerStyle(.segmented).accessibilityIdentifier("meeting.language")
+                }
                 Button("重新试麦或更换输入") { room.probe() }.frame(minHeight:44)
                     .accessibilityIdentifier("meeting.reprobe")
             }
@@ -187,7 +196,7 @@ struct MeetingScreen: View {
                 ScrollView {
                     LazyVStack(spacing:12) {
                         if room.captions.retired > 0 {
-                            Text("更早的 \(room.captions.retired) 条已从内存移除").font(.caption).foregroundStyle(.secondary)
+                            Text("此处仅显示最近 600 条。更早的定稿可在保存后查看。").font(.caption).foregroundStyle(.secondary)
                         }
                         ForEach(rows) { row in
                             Button { detail = row } label: { TranscriptCard(row:row,options:reading) }
@@ -220,8 +229,18 @@ struct MeetingScreen: View {
     private var controls: some View {
         BottomBar {
             if reviewing {
-                Button { confirmClear = true } label: { Label("清空本场并返回",systemImage:"trash") }
-                    .buttonStyle(PrimaryStyle()).accessibilityIdentifier("review.clear")
+                if room.archiveBusy { ProgressView("正在处理本机文件…").frame(minHeight:48) }
+                else {
+                    HStack(spacing:14) {
+                        Button { confirmClear = true } label: {
+                            Text("不保存本次").font(.subheadline.bold()).foregroundStyle(.red)
+                                .frame(minWidth:90,minHeight:52)
+                        }.accessibilityIdentifier("review.clear")
+                        Button { panel = .save } label: { Label("存入历史",systemImage:"tray.and.arrow.down") }
+                            .buttonStyle(PrimaryStyle()).accessibilityIdentifier("review.save")
+                            .disabled(room.library == nil || (room.captions.rows.isEmpty && !room.retention.audio))
+                    }
+                }
             } else if phase.busy {
                 ProgressView(title).frame(minHeight:48)
             } else {
@@ -250,6 +269,7 @@ struct MeetingScreen: View {
 struct TranscriptCard: View {
     let row: Caption
     let options: ReadingOptions
+    var inHistory = false
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
     private var original: AttributedString {
         var text = AttributedString(row.original)
@@ -266,7 +286,7 @@ struct TranscriptCard: View {
                     .foregroundStyle(speakerColor)
                 Text(row.final ? row.speakerName : row.interrupted ? "未定稿" : "临时字幕").font(.subheadline.weight(.semibold))
                 Spacer(minLength:2)
-                Text(row.source == .chinese ? "中 → EN" : "EN → 中").font(.caption.weight(.medium)).foregroundStyle(Palette.accent)
+                Text(row.source.short+" → "+row.target.short).font(.caption.weight(.medium)).foregroundStyle(Palette.accent)
                 Text(row.stamp).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
             if options.mode != .translation || row.translated == nil || row.flags.contains(.unit) || row.flags.contains(.date) || row.flags.contains(.language) {
@@ -288,9 +308,9 @@ struct TranscriptCard: View {
                 let flags = ([Review.unit,.date,.overlap,.language] + Review.allCases.filter { ![.unit,.date,.overlap,.language].contains($0) }).filter(row.flags.contains)
                 HStack(spacing:6) {
                     Image(systemName:"exclamationmark.circle")
-                    Text(flags.prefix(2).map(\.rawValue).joined(separator:" · ")+(flags.count > 2 ? " +\(flags.count-2)" : ""))
+                    Text(flags.prefix(inHistory ? flags.count : 2).map(\.rawValue).joined(separator:" · ")+(!inHistory && flags.count > 2 ? " +\(flags.count-2)" : ""))
                     Spacer(minLength:0)
-                    Image(systemName:"chevron.right")
+                    if !inHistory { Image(systemName:"chevron.right") }
                 }.font(.caption.weight(.medium)).foregroundStyle(Palette.warm)
             }
         }.frame(maxWidth:.infinity,alignment:.leading).padding(17)
@@ -298,11 +318,11 @@ struct TranscriptCard: View {
             .overlay(RoundedRectangle(cornerRadius:20,style:.continuous)
                 .stroke(row.final ? .primary.opacity(0.045) : Palette.accent.opacity(0.6),
                         style:StrokeStyle(lineWidth:1,dash:row.final ? [] : [5,4])))
-            .accessibilityElement(children:.combine).accessibilityHint("查看完整双语与复核提示")
+            .accessibilityElement(children:.combine).accessibilityHint(inHistory ? "" : "查看完整双语与复核提示")
     }
     private var speakerColor: Color {
         guard let number = row.speaker else { return .secondary }
-        return [Palette.accent,Color.indigo,Color.orange,Color.purple][max(0,number-1)%4]
+        return [Palette.accent,Color.indigo,Color.orange,Color.purple][(max(1,number)-1)%4]
     }
 }
 
@@ -318,7 +338,7 @@ private struct CaptionDetail: View {
                         Text("原文 · \(row.source.title)").font(.caption.bold()).foregroundStyle(.secondary)
                         Text(row.original).font(.title3)
                         Divider()
-                        Text("译文 · \(row.source.target.title)").font(.caption.bold()).foregroundStyle(Palette.accent)
+                        Text("译文 · \(row.target.title)").font(.caption.bold()).foregroundStyle(Palette.accent)
                         Text(row.translated ?? "未完成").font(.title3)
                     }
                     if row.interrupted { Notice(message:"收音中断，这一段未能定稿。") }
