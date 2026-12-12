@@ -45,10 +45,24 @@ struct Home: View {
                         }
                     }
                     Divider()
-                    Toggle(isOn: Binding(get:{ room.state.consent },set:{ room.setConsent($0) })) {
-                        Text("已告知与会者并获得同意").font(.subheadline.weight(.medium))
-                            .fixedSize(horizontal:false,vertical:true)
-                    }.accessibilityIdentifier("home.consent")
+                    Button { room.setConsent(!room.state.consent) } label: {
+                        HStack(spacing: 12) {
+                            Text("已告知与会者并获得同意").font(.subheadline.weight(.medium))
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal:false,vertical:true)
+                            Spacer(minLength: 0)
+                            Image(systemName:room.state.consent ? "checkmark.square.fill" : "square")
+                                .font(.title2).foregroundStyle(Palette.accent)
+                                .accessibilityHidden(true)
+                        }
+                        .frame(maxWidth:.infinity,minHeight:48,alignment:.leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("home.consent")
+                    .accessibilityLabel("已告知与会者并获得同意")
+                    .accessibilityValue(room.state.consent ? "已确认" : "未确认")
+                    .accessibilityHint(room.state.consent ? "取消确认" : "确认后方可试麦")
                 }
                 if let message = room.notice { Notice(message:message) }
                 if room.state.thermalCritical { Notice(message:LocalFailure.thermal.localizedDescription) }

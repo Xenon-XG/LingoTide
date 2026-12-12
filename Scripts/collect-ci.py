@@ -94,7 +94,8 @@ def require(suite, log, cases, minimum):
 if not (out / "first-launch.png").is_file():
     sys.exit("No normal launch capture")
 require("Core", "core.log", ["testInferenceHandoffCanOnlyBeTakenOnce",
-                             "testIndependentVoicesVersusDelayedLeakAndMirrors"], 53)
+                             "testIndependentVoicesVersusDelayedLeakAndMirrors",
+                             "testPacedDualFixtureDeliversBothLanguages"], 54)
 require("Tinglan", "test.log", ["testFirstLaunchWithoutOverrides", "testMainEntryAndReview", "testMissingPackNeverStarts", "testDeniedMicrophone",
                                 "testDualRoutingAndBinding", "testLargeDynamicType"], 6)
 if os.environ.get("WANT_MODELS") == "true":

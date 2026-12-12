@@ -9,6 +9,33 @@ extension XCTestCase {
     }
 
 
+    /// Use the same visible, full-width consent action as a participant.
+    /// Never rely on a fixed point inside a localized system switch.
+    func acknowledgeAndOpenProbe(_ app: XCUIApplication,
+                                 file: StaticString = #filePath, line: UInt = #line) {
+        let next = app.buttons.matching(identifier: "home.probe").firstMatch
+        let consent = app.buttons.matching(identifier: "home.consent").firstMatch
+        XCTAssertTrue(next.waitForExistence(timeout: 10), file: file, line: line)
+        XCTAssertFalse(next.isEnabled, "Consent must default to off", file: file, line: line)
+        waitEnabled(consent, file: file, line: line)
+        if !consent.isHittable { app.swipeUp() }
+        XCTAssertTrue(consent.isHittable, "Cannot reach consent", file: file, line: line)
+        XCTAssertEqual(consent.value as? String, "未确认", file: file, line: line)
+        consent.tap()
+        let ready = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND enabled == true"), object: next)
+        guard XCTWaiter.wait(for: [ready], timeout: 15) == .completed else {
+            let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            picture.name = "已点按确认 · 试麦不可用"
+            picture.lifetime = .keepAlways
+            add(picture)
+            XCTFail("Probe unavailable after consent", file: file, line: line)
+            return
+        }
+        XCTAssertEqual(consent.value as? String, "已确认", file: file, line: line)
+        next.tap()
+    }
+
     /// iOS can expose a transition snapshot and the live button with the same label.
     /// Scope the action to the presented alert and tap only a visible matching control.
     func tapConfirmation(_ app: XCUIApplication, id: String, labels: [String],
@@ -57,13 +84,6 @@ final class TinglanUITests: XCTestCase {
         XCTAssertTrue(target.isEnabled,"Disabled \(id)")
         target.tap()
     }
-    private func consent(_ app: XCUIApplication) {
-        let box = element(app,"home.consent")
-        XCTAssertTrue(box.waitForExistence(timeout:5))
-        if !box.isHittable { app.swipeUp() }
-        box.coordinate(withNormalizedOffset: CGVector(dx:0.90,dy:0.5)).tap()
-        tap(app,"home.probe")
-    }
     func testFirstLaunchWithoutOverrides() {
         let app = XCUIApplication()
         app.launch()
@@ -84,7 +104,7 @@ final class TinglanUITests: XCTestCase {
         XCTAssertTrue(first.waitForExistence(timeout:5))
         XCTAssertFalse(first.isEnabled)
         capture("01 会前")
-        consent(app)
+        acknowledgeAndOpenProbe(app)
         waitEnabled(element(app,"probe.start"))
         capture("02 试麦")
         tap(app,"probe.start")
@@ -120,6 +140,7 @@ final class TinglanUITests: XCTestCase {
         tapConfirmation(app, id: "review.confirmClear", labels: ["清空并返回"])
         XCTAssertTrue(element(app,"home.probe").waitForExistence(timeout:5))
         XCTAssertFalse(element(app,"home.probe").isEnabled)
+        XCTAssertEqual(element(app,"home.consent").value as? String, "未确认")
         XCTAssertFalse(element(app,"caption.final").exists)
     }
     func testMissingPackNeverStarts() {
@@ -143,7 +164,7 @@ final class TinglanUITests: XCTestCase {
     }
     func testDualRoutingAndBinding() {
         let app = launch()
-        consent(app)
+        acknowledgeAndOpenProbe(app)
         tap(app,"probe.dual")
         let separate = app.buttons["分开输入"]
         XCTAssertTrue(separate.waitForExistence(timeout:5))

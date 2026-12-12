@@ -26,11 +26,7 @@ final class TinglanModelUITests: XCTestCase {
         }
         XCTAssertTrue(next.waitForExistence(timeout:15),"Simulator setup did not become ready")
         capture("00 模型就绪")
-        let box = element(app,"home.consent")
-        if !box.isHittable { app.swipeUp() }
-        box.coordinate(withNormalizedOffset:CGVector(dx:0.9,dy:0.5)).tap()
-        waitEnabled(next)
-        next.tap()
+        acknowledgeAndOpenProbe(app)
         let start = element(app,"probe.start")
         waitEnabled(start)
         capture("01 试麦")
@@ -60,6 +56,8 @@ final class TinglanModelUITests: XCTestCase {
         clear.tap()
         tapConfirmation(app, id: "review.confirmClear", labels: ["清空并返回"])
         XCTAssertTrue(element(app,"home.probe").waitForExistence(timeout:10))
+        XCTAssertFalse(element(app, "home.probe").isEnabled)
+        XCTAssertEqual(element(app, "home.consent").value as? String, "未确认")
         XCTAssertFalse(element(app,"caption.final").exists)
         #else
         throw XCTSkip("Synthetic source is enabled on the simulator only.")
