@@ -110,10 +110,20 @@ def verify(path):
             name = e.filename[len(BUNDLE):]
             # Reject weights, recordings, profiles, signatures, private data, tests and extra binaries.
             icon = re.fullmatch(r"AppIcon[0-9]+x[0-9]+@[23]x(?:~iphone)?\.png", name)
-            require(name in REQUIRED or name == "PkgInfo" or icon, "Unexpected app resource: " + name)
+            # actool can also generate this compatibility icon from the universal iOS source.
+            # UIDeviceFamily and the Mach-O platform are checked independently of icon names.
+            compat_icon = name == "AppIcon76x76@2x~ipad.png"
+            require(name in REQUIRED or name == "PkgInfo" or icon or compat_icon,
+                    "Unexpected app resource: " + name)
             require(stat.S_IMODE(mode) == (0o755 if name == "Tinglan" else 0o644), "Bad permissions")
             data = archive.read(e)  # Verifies CRC before accepting the member.
-            require(data and (not icon or data.startswith(b"\x89PNG\r\n\x1a\n")), "Invalid resource")
+            require(data, "Empty app resource")
+            if icon or compat_icon:
+                require(data.startswith(b"\x89PNG\r\n\x1a\n"), "Invalid PNG icon")
+            if compat_icon:
+                header = data.find(b"IHDR", 8, 64)  # Optimised PNGs may have a CgBI chunk first.
+                require(header >= 12 and struct.unpack_from(">II", data, header + 4) == (152, 152),
+                        "Unexpected compatibility icon dimensions")
             require(not re.search(rb"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----|"
                                   rb"github_pat_[A-Za-z0-9_]{50,}|gh[pousr]_[A-Za-z0-9]{36}", data),
                     "Possible credential in bundle")

@@ -18,6 +18,7 @@ env:
   IPA: LingoTide-1.0.0-1-iphoneos-arm64-unsigned.ipa
   TAG: v1.0.0-beta.1
   BASE: 5883c18b0c49052d4aba6b9ea0e375dac03ed940
+  PREVIOUS: 3de149bafab2b878dd50e62ec0057bbdd2339eb8
 
 jobs:
   package:
@@ -30,13 +31,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - name: Confirm the validated app is unchanged for this prerelease
-        if: github.event_name == 'push' && github.event.before == env.BASE
+        if: github.event_name == 'push' && github.event.before == env.PREVIOUS
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = "$BASE"
+          test "$(git rev-parse HEAD^)" = "$PREVIOUS"
           git diff --exit-code --no-ext-diff --quiet "$BASE" HEAD -- . \
             ':(exclude)Packaging/iphone.py' ':(exclude).github/workflows/iphone-ipa.yml'
       - name: Prepare the pinned runtime without any model downloads
@@ -76,8 +77,8 @@ jobs:
           retention-days: 7
 
   publish:
-    # Only this initial push from the tested baseline may publish. No checkout or repository code runs here.
-    if: github.event_name == 'push' && github.event.before == '5883c18b0c49052d4aba6b9ea0e375dac03ed940' && github.ref == 'refs/heads/main' && github.repository_id == '1493782700'
+    # Only this packaging revision may publish. No checkout or repository code runs here.
+    if: github.event_name == 'push' && github.event.before == '3de149bafab2b878dd50e62ec0057bbdd2339eb8' && github.ref == 'refs/heads/main' && github.repository_id == '1493782700'
     needs: package
     runs-on: ubuntu-24.04
     permissions:
