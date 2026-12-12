@@ -32,7 +32,9 @@ struct ReadingScreen: View {
                             ForEach(ReadingOptions.Mode.allCases,id:\.self) { Text($0.rawValue).tag($0) }
                         }.pickerStyle(.segmented).accessibilityIdentifier("reading.mode")
                     }
-                    Text("字号预览").font(.subheadline).foregroundStyle(.secondary)
+                    Text("字号预览 · \(options.size.rawValue) · \(options.mode.rawValue)")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("reading.preview")
                     Surface {
                         if options.mode != .translation {
                             Text("Let's review the plan.")

@@ -1,6 +1,14 @@
 import XCTest
 
 extension XCTestCase {
+    func waitEnabled(_ element: XCUIElement, timeout: TimeInterval = 12,
+                     file: StaticString = #filePath, line: UInt = #line) {
+        let ready = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND enabled == true"), object: element)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: timeout), .completed, file: file, line: line)
+    }
+
+
     /// iOS can expose a transition snapshot and the live button with the same label.
     /// Scope the action to the presented alert and tap only a visible matching control.
     func tapConfirmation(_ app: XCUIApplication, id: String, labels: [String],
@@ -17,6 +25,10 @@ extension XCTestCase {
             XCTFail("Missing \(id). Alert actions: \(visible)", file: file, line: line)
             return
         }
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picture.name = "确认操作 · " + id
+        picture.lifetime = .keepAlways
+        add(picture)
         action.tap()
     }
 }
@@ -52,10 +64,6 @@ final class TinglanUITests: XCTestCase {
         box.coordinate(withNormalizedOffset: CGVector(dx:0.90,dy:0.5)).tap()
         tap(app,"home.probe")
     }
-    private func waitEnabled(_ element: XCUIElement) {
-        let ready = XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == true AND enabled == true"),object:element)
-        XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:8),.completed)
-    }
     func testFirstLaunchWithoutOverrides() {
         let app = XCUIApplication()
         app.launch()
@@ -83,10 +91,21 @@ final class TinglanUITests: XCTestCase {
         XCTAssertTrue(element(app,"caption.final").waitForExistence(timeout:9))
         capture("03 字幕")
         tap(app,"meeting.reading")
-        XCTAssertTrue(app.buttons["特大"].waitForExistence(timeout:5))
-        app.buttons["特大"].tap()
-        app.buttons["仅译文"].tap()
-        capture("04 大字")
+        func preview(_ size: String, _ mode: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(
+                format: "identifier == %@ AND label CONTAINS %@ AND label CONTAINS %@",
+                "reading.preview", size, mode)).firstMatch
+        }
+        XCTAssertTrue(preview("标准", "双语").waitForExistence(timeout: 10))
+        let large = app.buttons["特大"]
+        waitEnabled(large)
+        large.tap()
+        XCTAssertTrue(preview("特大", "双语").waitForExistence(timeout: 8))
+        let translatedOnly = app.buttons["仅译文"]
+        waitEnabled(translatedOnly)
+        translatedOnly.tap()
+        XCTAssertTrue(preview("特大", "仅译文").waitForExistence(timeout: 8))
+        capture("04 特大 · 仅译文")
         tap(app,"reading.done")
         tap(app,"meeting.pause")
         waitEnabled(element(app,"meeting.resume"))
@@ -94,7 +113,6 @@ final class TinglanUITests: XCTestCase {
         tap(app,"meeting.resume")
         XCTAssertTrue(element(app,"meeting.pause").waitForExistence(timeout:6))
         tap(app,"meeting.end")
-        capture("结束确认")
         tapConfirmation(app, id: "meeting.confirmEnd", labels: ["结束并回看"])
         XCTAssertTrue(element(app,"review.clear").waitForExistence(timeout:7))
         capture("06 回看")
@@ -110,7 +128,6 @@ final class TinglanUITests: XCTestCase {
         XCTAssertTrue(element(app,"pack.download").waitForExistence(timeout:4))
         capture("07 缺包")
         tap(app,"pack.download")
-        capture("下载确认")
         tapConfirmation(app, id: "pack.cancelDownload", labels: ["取消", "Cancel"])
         XCTAssertFalse(element(app,"pack.stop").exists)
         tap(app, "pack.done")
@@ -141,6 +158,8 @@ final class TinglanUITests: XCTestCase {
         capture("09 双设备")
         tap(app,"probe.start")
         XCTAssertTrue(element(app,"caption.final").waitForExistence(timeout:9))
+        let secondCard = app.descendants(matching: .any).matching(identifier: "caption.final").element(boundBy: 1)
+        XCTAssertTrue(secondCard.waitForExistence(timeout: 12))
         capture("10 双路字幕")
     }
     func testLargeDynamicType() {

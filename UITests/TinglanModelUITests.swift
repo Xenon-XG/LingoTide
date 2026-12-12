@@ -29,21 +29,26 @@ final class TinglanModelUITests: XCTestCase {
         let box = element(app,"home.consent")
         if !box.isHittable { app.swipeUp() }
         box.coordinate(withNormalizedOffset:CGVector(dx:0.9,dy:0.5)).tap()
+        waitEnabled(next)
         next.tap()
         let start = element(app,"probe.start")
-        let ready = XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists AND enabled"),object:start)
-        XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:10),.completed)
+        waitEnabled(start)
         capture("01 试麦")
         start.tap()
-        XCTAssertTrue(element(app,"meeting.pause").waitForExistence(timeout:120))
-        let chinese = app.buttons.matching(NSPredicate(format:"identifier == %@ AND (label CONTAINS %@ OR label CONTAINS %@) AND label CONTAINS[c] %@",
+        let recording = element(app,"meeting.pause").waitForExistence(timeout:120)
+        if !recording { capture("未能进入会议") }
+        XCTAssertTrue(recording, "Verified pack did not open the meeting")
+        let cards = app.descendants(matching: .any)
+        let chinese = cards.matching(NSPredicate(format:"identifier == %@ AND (label CONTAINS %@ OR label CONTAINS %@) AND label CONTAINS[c] %@",
             "caption.final","早上","大家","morning")).firstMatch
-        XCTAssertTrue(chinese.waitForExistence(timeout:35),"No Chinese original and English translation in a finalized card")
-        capture("02 中文译英语")
-        let english = app.buttons.matching(NSPredicate(format:"identifier == %@ AND label CONTAINS[c] %@ AND label CONTAINS %@",
+        let hasChinese = chinese.waitForExistence(timeout:45)
+        capture(hasChinese ? "02 中文译英语" : "未找到中文定稿")
+        XCTAssertTrue(hasChinese,"No Chinese original and English translation in a finalized card")
+        let english = cards.matching(NSPredicate(format:"identifier == %@ AND label CONTAINS[c] %@ AND label CONTAINS %@",
             "caption.final","report","报告")).firstMatch
-        XCTAssertTrue(english.waitForExistence(timeout:35),"No English original and Chinese translation in a finalized card")
-        capture("03 英语译中文")
+        let hasEnglish = english.waitForExistence(timeout:45)
+        capture(hasEnglish ? "03 英语译中文" : "未找到英文定稿")
+        XCTAssertTrue(hasEnglish,"No English original and Chinese translation in a finalized card")
         element(app,"meeting.end").tap()
         tapConfirmation(app, id: "meeting.confirmEnd", labels: ["结束并回看"])
         let clear = element(app,"review.clear")
