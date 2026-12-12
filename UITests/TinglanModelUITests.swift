@@ -235,7 +235,7 @@ final class TinglanUpgradeUITests: XCTestCase {
         if element(app,"history.pause").exists { tap("history.pause") }
         verifyBackTen(app)
         element(app,"history.progress").adjust(toNormalizedSliderPosition:0)
-        XCTAssertEqual(element(app,"history.elapsed").label,"00:00")
+        verifyClock(element(app,"history.elapsed"),seconds:0)
         tap("history.play")
         waitEnabled(element(app,"history.pause"),timeout:5)
         XCUIDevice.shared.press(.home)

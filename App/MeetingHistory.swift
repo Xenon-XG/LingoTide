@@ -407,31 +407,28 @@ private struct AudioControls: View {
     let player:ReviewPlayer
     let frames:Int
     @Binding var follow:Bool
-    @State private var editing = false
-    @State private var scrub:TimeInterval = 0
     private let ticks = Timer.publish(every:0.15,on:.main,in:.common).autoconnect()
     private var duration:Double { Double(frames)/16_000 }
-    private var value:Double { editing ? scrub : player.seconds }
     var body: some View {
         BottomBar {
             if let warning = player.warning {
                 Text(warning).font(.footnote).foregroundStyle(Palette.warm).accessibilityIdentifier("history.playbackWarning")
             }
             HStack(spacing:10) {
-                Text(TimeLabel.format(Int(value))).accessibilityIdentifier("history.elapsed")
-                Slider(value:Binding(get:{ value },set:{ new in
-                    scrub = new
-                    if !editing { player.seek(new) }
-                }),in:0...max(duration,0.001),onEditingChanged:{ started in
-                    if started { scrub = player.seconds }
-                    else { player.seek(scrub) }
-                    editing = started
-                }).accessibilityLabel("播放进度").accessibilityIdentifier("history.progress")
+                Text(TimeLabel.format(Int(player.seconds))).accessibilityIdentifier("history.elapsed")
+                // Dragging, accessibility adjustments and jump buttons all use
+                // the same committed playback clock. A cancelled drag must not
+                // leave the time label stuck on a private preview value.
+                Slider(value:Binding(get:{ player.seconds },set:{ position in
+                    follow = false
+                    player.seek(position)
+                }),in:0...max(duration,0.001))
+                    .accessibilityLabel("播放进度").accessibilityIdentifier("history.progress")
                 Text(TimeLabel.format(Int(duration))).accessibilityIdentifier("history.duration")
             }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             HStack(spacing:28) {
                 Button { player.seek(player.seconds-10) } label: {
-                    Image(systemName:"gobackward.10").font(.title2).frame(width:48,height:48)
+                    Image(systemName:"gobackward.10").font(.title2).frame(width:48,height:48).contentShape(Rectangle())
                 }.accessibilityLabel("后退十秒").accessibilityIdentifier("history.back10")
                 Button {
                     if player.playing { player.pause() }
@@ -439,13 +436,13 @@ private struct AudioControls: View {
                 } label: {
                     Image(systemName:player.playing ? "pause.fill" : "play.fill")
                         .foregroundStyle(.white).font(.title2).frame(width:52,height:52)
-                        .background(Palette.sea,in:Circle())
+                        .background(Palette.sea,in:Circle()).contentShape(Rectangle())
                 }.accessibilityLabel(player.playing ? "暂停播放" : "播放原音")
                     .accessibilityIdentifier(player.playing ? "history.pause" : "history.play")
                 Button { player.seek(player.seconds+10) } label: {
-                    Image(systemName:"goforward.10").font(.title2).frame(width:48,height:48)
+                    Image(systemName:"goforward.10").font(.title2).frame(width:48,height:48).contentShape(Rectangle())
                 }.accessibilityLabel("前进十秒").accessibilityIdentifier("history.forward10")
-            }
-        }.onReceive(ticks) { _ in if player.playing && !editing { player.refresh() } }
+            }.buttonStyle(.plain).foregroundStyle(Palette.accent)
+        }.onReceive(ticks) { _ in if player.playing { player.refresh() } }
     }
 }

@@ -102,6 +102,42 @@ python3 Scripts/evaluate-public.py fil "$data" "$HOME/TinglanModels"
 python3 Scripts/evaluate-public.py ja "$data" "$HOME/TinglanModels"
 ```
 
+### 多语翻译对照与额外内存检查
+
+采用同一个公开开发集的英语、日语和菲律宾语版本。三者共用 135 个句子 ID，每种语言的每句取文件名排序第一的录音，四个方向都保留 135 句。输入参考原句时调用应用翻译器。输入语音时锁定源语言，执行真实分段、转写和翻译，将同一文件中的定稿译文按顺序拼接。两种情况都与语料自带的对应目标语言参考句比较。
+
+| 方向 | 直接翻译原句 chrF2 | 语音到译文 chrF2 | 每条定稿有译文的音频 |
+| --- | ---: | ---: | ---: |
+| 日语译英语 | 50.378 | 42.756 | 135 / 135 |
+| 英语译日语 | 34.024 | 27.985 | 135 / 135 |
+| 菲律宾语译英语 | 60.590 | 50.613 | 135 / 135 |
+| 英语译菲律宾语 | 62.331 | 56.452 | 135 / 135 |
+
+[SacreBLEU](https://github.com/mjpost/sacrebleu) 2.5.1，chrF2 使用一个参考译文，小写，忽略空格，1 至 6 字符片段，β 为 2。分数越高表示字符片段越接近参考，**不代表翻译正确率**。分数不能直接跨目标语言排名，也不能据此验证数字、术语和否定。输入音频还引入了听写、断句及标点的差异。朗读数据与现场会议差距很大。
+
+在上一步的同一 shell 里保留下载好的 `data` 和 `base`，使用 Linux x86_64、SwiftPM debug 测试模块、release 命令行工具和 ffmpeg，另外下载同版本英语开发集。推理只在本地进行。独立评分工具不编入 iPhone App。
+
+```bash
+curl -fL "$base/en_us/dev.tsv" -o "$data/en-dev.tsv"
+curl -fL "$base/en_us/audio/dev.tar.gz" -o "$data/en-dev.tar.gz"
+python3 -m venv "$data/score"
+"$data/score/bin/python" -m pip install 'sacrebleu==2.5.1'
+swift test --disable-swift-testing
+swift build -c release
+swiftc -O -I .build/debug/Modules -I Native/include Scripts/compare-text.swift \
+  .build/debug/TinglanCore.build/*.swift.o .build/debug/CTinglan.build/*.o \
+  -L Vendor/Host/lib -Xlinker -rpath -Xlinker "$PWD/Vendor/Host/lib" \
+  -lonnxruntime -lstdc++ -lcrypto -o "$data/compare-text"
+python3 Scripts/offline-linux.py "$data/score/bin/python" Scripts/compare-public.py \
+  . "$data" "$HOME/TinglanModels" --text-tool "$data/compare-text"
+```
+
+另有四项主机测试使用应用的会议控制器及对每场录音的独立选择。单路的菲英先录菲律宾语，模拟系统中断，明确锁定英语后再恢复，日英为自动判断。另两项按语种绑定反向排列的模拟输入通道，加入 3.5% 串音。四项均核对了定稿、目标语言、回听位置和删除。双路另比较已保存左右声道的相对能量。实体双麦仍待验收。
+
+- 切换模型的专门测试里，开始加载菲英后取消，350 毫秒后另开日英。修正前两套原生初始化重叠，修正后只有一套。同一主机两次的 RSS 峰值分别约 1,474 和 1,496 MiB，不能由此推断降低了峰值。取消立即停止试麦，下一场会等待之前的加载退出。
+- 单个进程连续测试菲英、日英共八场，结束一秒后八次均确认推理栈、语音识别器和翻译器的弱引用已清除。整个 Linux 进程峰值 3,039 MiB，第八场结束约 2,135 MiB。在最后执行仅供诊断的 glibc 内存回收后约 289 MiB。仅将测试进程 glibc 分配区限制为 1 个再跑八场，峰值约 1,270 MiB。该系统行为与 iOS 不同，App 不包含这些诊断调用。真机连续换语种和内存压力需要重点复核。
+- 分别从空目录、已有中英的目录，通过与 App 共用的 Swift 模型管理器按需下载，实际完成 31 和 18 个文件请求并按固定大小及 SHA-256 核对。另在禁用 IP 套接字后导入三组，模拟同样大小的坏文件，单独修复后逐组删除，通过共用文件保留和最终清理检查。主机的 Foundation 网络实现与 iOS 有差异。
+
 ### 需要回听核对的错误
 
 - 同一句合成指令混用菲律宾语和英语。把准确文字直接交给菲译英，A12 和 6:30 得以保留，两个否定词有对应输出，但“禁止放行”的动作被误译，150 被破坏，15 得以保留。用两种合成声线拼接发音后，锁菲语时 A12 不完整，禁止放行的否定丢失，6:30 有时被分成碎片，150 保留但 15 变成 50。锁英语也会丢批号、否定和时间关系。拼接实验不代表自然连续的 Taglish。应用提示只能发现部分风险。

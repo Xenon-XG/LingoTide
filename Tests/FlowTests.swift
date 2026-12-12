@@ -7,6 +7,26 @@ import Foundation
 @testable import Tinglan
 #endif
 
+// Native runtimes may finish allocating a large session after cancellation.
+// Hold the first loader open without using timers or blocking a Swift thread.
+private actor WarmupProbe {
+    private var first: CheckedContinuation<Void,Never>?
+    private(set) var pairs = [MeetingPair]()
+    private(set) var maxActive = 0
+    private var active = 0
+    func start(_ pair:MeetingPair) async {
+        pairs.append(pair)
+        active += 1
+        maxActive = max(active,maxActive)
+        if pairs.count == 1 { await withCheckedContinuation { first = $0 } }
+        active -= 1
+    }
+    func unblock() {
+        first?.resume()
+        first = nil
+    }
+}
+
 @MainActor final class FlowTests: XCTestCase {
     private func until(_ room: MeetingCoordinator, _ phase: Phase, file: StaticString = #filePath, line: UInt = #line) async throws {
         for _ in 0..<300 {
@@ -309,6 +329,53 @@ import Foundation
         XCTAssertEqual(room.state.phase,.preparation)
         XCTAssertEqual(d.switches,1)
         XCTAssertNil(d.feed)
+    }
+    func testRapidReopenWaitsForCancelledModelWarmUp() async throws {
+        let device = TestDevice()
+        device.automated = false
+        let probe = WarmupProbe()
+        let room = MeetingCoordinator(pairDevice:device,library:nil) { pair in
+            await probe.start(pair)
+            return TestModels.stack(pair:pair)
+        }
+        room.setInstalled(true)
+        room.setConsent(true)
+        room.selectPair(.tagalogEnglish)
+        preview(room,device)
+        room.begin()
+        for _ in 0..<300 {
+            if !(await probe.pairs).isEmpty { break }
+            try await Task.sleep(nanoseconds:10_000_000)
+        }
+        let initial = await probe.pairs
+        XCTAssertEqual(initial,[.tagalogEnglish])
+        room.cancelSetup()
+        // Simulate a second cancellation while waiting for a non-cancellable
+        // initializer. Only the last language is allowed to open the microphone.
+        room.selectPair(.chineseEnglish)
+        preview(room,device)
+        room.begin()
+        try await Task.sleep(nanoseconds:40_000_000)
+        XCTAssertNil(device.feed)
+        room.cancelSetup()
+        room.selectPair(.japaneseEnglish)
+        preview(room,device)
+        room.begin()
+        try await Task.sleep(nanoseconds:40_000_000)
+        let pending = await probe.pairs
+        let state = room.state.phase
+        await probe.unblock()
+        XCTAssertEqual(pending,[.tagalogEnglish])
+        XCTAssertEqual(state,.loading)
+        try await until(room,.live)
+        let ordered = await probe.pairs
+        let peak = await probe.maxActive
+        XCTAssertEqual(ordered,[.tagalogEnglish,.japaneseEnglish])
+        XCTAssertEqual(peak,1)
+        XCTAssertEqual(room.plan?.pair,.japaneseEnglish)
+        XCTAssertEqual(device.switches,4)
+        room.finish()
+        try await until(room,.review)
     }
     func testPacedDualFixtureDeliversBothLanguages() async throws {
         let d = TestDevice()

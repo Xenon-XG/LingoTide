@@ -38,6 +38,9 @@ final class MeetingCoordinator {
     @ObservationIgnored private var preview: CaptureFeed?
     @ObservationIgnored private var poll: Task<Void,Never>?
     @ObservationIgnored private var opening: Task<Void,Never>?
+    // Cancellation stops capture immediately. A native model initializer may
+    // still be running, so join it before starting another large allocation.
+    @ObservationIgnored private var previousLoad: Task<Void,Never>?
     @ObservationIgnored private var live: LiveWorker?
     @ObservationIgnored private var decoder: ConversationDecoder?
     @ObservationIgnored private var retainedBank: SpeakerBank?
@@ -225,8 +228,11 @@ final class MeetingCoordinator {
     }
     func cancelSetup() {
         guard state.phase == .loading || state.phase == .probing else { return }
-        opening?.cancel()
-        opening = nil
+        if let opening {
+            opening.cancel()
+            previousLoad = opening
+            self.opening = nil
+        }
         closeProbe()
         state.cancelSetup()
         proof = nil
@@ -255,8 +261,14 @@ final class MeetingCoordinator {
         let prepare = self.prepare
         let cached = decoder
         let continuity = retainedBank ?? SpeakerBank()
+        let prior = previousLoad
+        previousLoad = nil
         opening = Task { [weak self] in
             do {
+                // Preserve the chain for rapid cancel, retry, cancel sequences.
+                // Awaiting a task does not block the UI thread.
+                if let prior { await prior.value }
+                try Task.checkCancellation()
                 let next: ConversationDecoder
                 if let cached { next = cached }
                 else { next = ConversationDecoder(try await prepare(selected),bank:continuity) }
@@ -376,7 +388,11 @@ final class MeetingCoordinator {
         // The decoder queue has drained. Move final release off the UI thread.
         guard let retired = decoder.map({ InferenceHandoff($0) }) else { return }
         decoder = nil
-        DispatchQueue.global(qos: .utility).async { _ = retired.take() }
+        let prior = previousLoad
+        previousLoad = Task.detached(priority:.utility) {
+            if let prior { await prior.value }
+            _ = retired.take()
+        }
     }
     private func release() {
         discardDecoder()

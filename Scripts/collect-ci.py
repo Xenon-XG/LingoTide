@@ -105,7 +105,8 @@ require("Core", "core.log", ["testInferenceHandoffCanOnlyBeTakenOnce",
                              "testMixedInstructionsKeepCodeNegationTimeAndNumberReviewable",
                              "testMissingTrackRequiresAnExplicitChoiceBeforeSaving",
                              "testLateTextIsAtomicAndCanBeRetriedAfterDiskPressure",
-                             "testDraftAndAtomicReplacementsRemainProtectedAndExcluded"], 78)
+                             "testDraftAndAtomicReplacementsRemainProtectedAndExcluded",
+                             "testRapidReopenWaitsForCancelledModelWarmUp"], 79)
 require("Tinglan", "test.log", ["testFirstLaunchWithoutOverrides", "testMainEntryAndReview", "testMissingPackNeverStarts", "testDeniedMicrophone",
                                 "testDualRoutingAndBinding", "testLargeDynamicType",
                                 "testSaveRestartPlaySeekAndDeleteWithoutMicOrModels", "test605FinalsPersistAcrossTermination",

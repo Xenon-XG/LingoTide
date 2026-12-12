@@ -15,14 +15,26 @@ extension XCTestCase {
         XCTAssertTrue((2...3).contains(parts.count),"Missing clock: \(label)",file:file,line:line)
         return parts.reduce(0) { $0 * 60 + $1 }
     }
+    func verifyClock(_ elapsed:XCUIElement,seconds:Int,file:StaticString = #filePath,line:UInt = #line) {
+        let target = String(format:"%02d:%02d",seconds/60,seconds%60)
+        let applied = XCTNSPredicateExpectation(predicate:NSPredicate(format:"label == %@",target),object:elapsed)
+        if XCTWaiter.wait(for:[applied],timeout:4) != .completed {
+            let image = XCTAttachment(screenshot:XCUIScreen.main.screenshot())
+            image.name = "播放时间未更新"
+            image.lifetime = .keepAlways
+            add(image)
+            XCTFail("Playback clock \(elapsed.label), expected \(target)",file:file,line:line)
+        }
+    }
     func verifyBackTen(_ app:XCUIApplication, file:StaticString = #filePath, line:UInt = #line) {
         let elapsed = app.descendants(matching:.any).matching(identifier:"history.elapsed").firstMatch
         let before = secondsShown(elapsed,file:file,line:line)
         XCTAssertGreaterThan(before,0,file:file,line:line)
         let back = app.buttons.matching(identifier:"history.back10").firstMatch
         waitEnabled(back,file:file,line:line)
+        XCTAssertTrue(back.isHittable,file:file,line:line)
         back.tap()
-        XCTAssertEqual(secondsShown(elapsed,file:file,line:line),max(0,before-10),file:file,line:line)
+        verifyClock(elapsed,seconds:max(0,before-10),file:file,line:line)
     }
 
     /// Use the same visible, full-width consent action as a participant.
@@ -307,10 +319,13 @@ extension TinglanUITests {
         XCTAssertNotEqual(elapsed.label,"00:00")
         capture("播放已暂停并拖动进度")
         verifyBackTen(app)
-        // The clip duration depends on how long the simulator took to tap
-        // controls before saving. Return to the beginning before testing seek.
+        let length = secondsShown(element(app,"history.duration"))
+        let afterBack = secondsShown(elapsed)
+        tap(app,"history.forward10")
+        verifyClock(elapsed,seconds:min(length,afterBack+10))
+        capture("暂停时前后跳转十秒")
         progress.adjust(toNormalizedSliderPosition:0)
-        XCTAssertEqual(elapsed.label,"00:00")
+        verifyClock(elapsed,seconds:0)
         let target = app.descendants(matching:.any).matching(identifier:"history.jump").element(boundBy:1)
         XCTAssertTrue(target.waitForExistence(timeout:5))
         if !target.isHittable {
