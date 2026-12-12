@@ -26,6 +26,8 @@ TinglanModels/
 *.zip
 *.wav
 !/Verification/Fixtures/room.wav
+!/Verification/Fixtures/japanese.wav
+!/Verification/Fixtures/tagalog.wav
 *.m4a
 *.mp4
 *.mp3

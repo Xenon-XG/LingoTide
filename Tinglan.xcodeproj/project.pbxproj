@@ -26,6 +26,20 @@
 			path = "App/Meeting.swift";
 			sourceTree = SOURCE_ROOT;
 		};
+		FF4938AFDD28AACD74D2786D = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "MeetingSettings.swift";
+			path = "App/MeetingSettings.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		C2B62541986E6B2E8E28ACDF = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "MeetingHistory.swift";
+			path = "App/MeetingHistory.swift";
+			sourceTree = SOURCE_ROOT;
+		};
 		F8581EB278B6EC2820134E47 = {
 			isa = PBXFileReference;
 			lastKnownFileType = "sourcecode.swift";
@@ -68,6 +82,8 @@
 				948813468636F055093D176B,
 				C229A11A704B983B826E948C,
 				B342513375DB468854359584,
+				FF4938AFDD28AACD74D2786D,
+				C2B62541986E6B2E8E28ACDF,
 				F8581EB278B6EC2820134E47,
 				2003F73D740857CD73723E45,
 				C8CE5896220D37F01283E30B,
@@ -102,6 +118,13 @@
 			lastKnownFileType = "sourcecode.swift";
 			name = "Coordinator.swift";
 			path = "Core/Coordinator.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		DD1D148174302FD5FF8C8BA8 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "History.swift";
+			path = "Core/History.swift";
 			sourceTree = SOURCE_ROOT;
 		};
 		1AA3D9D1840963B88528AEF7 = {
@@ -203,6 +226,7 @@
 				209A9768BB5DE63859A0B932,
 				EACF9254D2481E23F826F872,
 				90405F1E7CF86D4745781530,
+				DD1D148174302FD5FF8C8BA8,
 				1AA3D9D1840963B88528AEF7,
 				35A27ADE7FF1FA3BA3C0D626,
 				B19BCBEAB279495DFB34B0DD,
@@ -296,6 +320,13 @@
 			path = "Tests/FlowTests.swift";
 			sourceTree = SOURCE_ROOT;
 		};
+		C4F32AF833F160469557BA47 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			name = "HistoryTests.swift";
+			path = "Tests/HistoryTests.swift";
+			sourceTree = SOURCE_ROOT;
+		};
 		B2E6951555C76B761379C778 = {
 			isa = PBXFileReference;
 			lastKnownFileType = "sourcecode.swift";
@@ -316,6 +347,7 @@
 			children = (
 				0148DF0B9455B8F7D6AE98E9,
 				AC2BF16234CFE36AA7FE35CF,
+				C4F32AF833F160469557BA47,
 				B2E6951555C76B761379C778,
 				0EBE1963B2E74ECE386F3F50,
 			);
@@ -471,6 +503,14 @@
 			isa = PBXBuildFile;
 			fileRef = B342513375DB468854359584;
 		};
+		B5F702CF0F9AED7B361DB837 = {
+			isa = PBXBuildFile;
+			fileRef = FF4938AFDD28AACD74D2786D;
+		};
+		1A740934FB0EA0C57AC88988 = {
+			isa = PBXBuildFile;
+			fileRef = C2B62541986E6B2E8E28ACDF;
+		};
 		75AAD9039766016FD29FF77A = {
 			isa = PBXBuildFile;
 			fileRef = F8581EB278B6EC2820134E47;
@@ -502,6 +542,10 @@
 		942FDD6BCD5FAABFA6D852D6 = {
 			isa = PBXBuildFile;
 			fileRef = 90405F1E7CF86D4745781530;
+		};
+		EA76DF3E667F5A9302E6CC3E = {
+			isa = PBXBuildFile;
+			fileRef = DD1D148174302FD5FF8C8BA8;
 		};
 		3D8F2D642398D22C73C71960 = {
 			isa = PBXBuildFile;
@@ -574,6 +618,8 @@
 				DA69F575D51E70D58002C669,
 				8A424C68349C43EC8CB2B426,
 				000458D264D1B7FCAB7E0A9E,
+				B5F702CF0F9AED7B361DB837,
+				1A740934FB0EA0C57AC88988,
 				75AAD9039766016FD29FF77A,
 				897B2DBDC588FD24C5F3F117,
 				DC2A17F2A82E718FB8564238,
@@ -582,6 +628,7 @@
 				6A19B10416C5FCEC5454D801,
 				A8373019CE4525BAD8CD73C2,
 				942FDD6BCD5FAABFA6D852D6,
+				EA76DF3E667F5A9302E6CC3E,
 				3D8F2D642398D22C73C71960,
 				C4B353346F4D7EC364B1C515,
 				47ACC1DB6CA37AC7259FAB1D,
@@ -774,6 +821,10 @@
 			isa = PBXBuildFile;
 			fileRef = AC2BF16234CFE36AA7FE35CF;
 		};
+		E9687BC101501D8C87550424 = {
+			isa = PBXBuildFile;
+			fileRef = C4F32AF833F160469557BA47;
+		};
 		24656D7707DD02C5AA0B6883 = {
 			isa = PBXBuildFile;
 			fileRef = B2E6951555C76B761379C778;
@@ -788,6 +839,7 @@
 			files = (
 				105841A54634B5FC04F56AEA,
 				80A2D12FEA19272D4CFE9DCE,
+				E9687BC101501D8C87550424,
 				24656D7707DD02C5AA0B6883,
 				3A23D4899D6DE92ACC8B534D,
 			);
@@ -1013,7 +1065,7 @@
 					"$(inherited)",
 					"$(SRCROOT)/Vendor/iOS/onnxruntime.xcframework/ios-arm64/onnxruntime.framework/Headers",
 				);
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				MARKETING_VERSION = "1.0.0";
 				GCC_PREPROCESSOR_DEFINITIONS = (
 					"$(inherited)",
@@ -1065,7 +1117,7 @@
 					"$(inherited)",
 					"$(SRCROOT)/Vendor/iOS/onnxruntime.xcframework/ios-arm64/onnxruntime.framework/Headers",
 				);
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				MARKETING_VERSION = "1.0.0";
 				GCC_PREPROCESSOR_DEFINITIONS = (
 					"$(inherited)",

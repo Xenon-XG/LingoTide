@@ -173,7 +173,7 @@ actor ModelInstaller {
         guard !busy else { throw LocalFailure.notPrepared }
         busy = true
         defer { busy = false }
-        if action == .erase { try store.delete(); return AssetReport() }
+        if action == .erase { try store.delete(); return try store.inspect() }
         var report = try store.inspect()
         if action == .check || report.ready(for: store.catalog) { return report }
         try store.prepare()
@@ -207,14 +207,16 @@ actor ModelInstaller {
 
 @Observable @MainActor
 final class PackController {
-    let store: LocalStore?
+    private let base: LocalStore?
+    private(set) var store: LocalStore?
+    private(set) var pair: MeetingPair = .chineseEnglish
     private(set) var progress: PackProgress?
     private(set) var action: InstallAction?
     private(set) var report = AssetReport()
     private(set) var message: String?
     private(set) var checked = false
     private(set) var cancelled = false
-    @ObservationIgnored private let installer: ModelInstaller?
+    @ObservationIgnored private var installer: ModelInstaller?
     @ObservationIgnored private var job: Task<Void,Never>?
     @ObservationIgnored private var version = 0
     var ready: Bool { store.map { report.ready(for: $0.catalog) && action == nil } ?? false }
@@ -234,10 +236,35 @@ final class PackController {
         return installed == 0 ? "未下载" : "未完成"
     }
     init(store: LocalStore?) {
+        self.base = store
         self.store = store
         installer = store.map { ModelInstaller(store: $0) }
         if store == nil { message = LocalFailure.catalog.localizedDescription }
     }
+    func supports(_ pair:MeetingPair) -> Bool { (try? base?.catalog.selected(pair)) != nil }
+    var sharedBytes:Int64 {
+        base?.catalog.assets.filter { ModelCatalog.shared.contains($0.file) }.reduce(Int64(0)) { $0 + $1.size } ?? 0
+    }
+    func uniqueBytes(_ pair:MeetingPair) -> Int64 {
+        guard let base,let plan = try? base.catalog.selected(pair) else { return 0 }
+        return plan.byteCount-sharedBytes
+    }
+    var roles:[String] {
+        var values = [String]()
+        for file in store?.catalog.assets ?? [] where !values.contains(file.role) { values.append(file.role) }
+        return values
+    }
+    func change(_ next: MeetingPair) {
+        guard action == nil,next != pair,let base,let selected = try? base.catalog.selected(next) else { return }
+        let modelStore = LocalStore(root:base.root,catalog:selected)
+        store = modelStore
+        installer = ModelInstaller(store:modelStore)
+        report = AssetReport()
+        checked = false
+        pair = next
+        execute(.check)
+    }
+    var needed: Int64 { max(0,total-installed) }
     func execute(_ operation: InstallAction) {
         guard let installer, action == nil else { return }
         action = operation

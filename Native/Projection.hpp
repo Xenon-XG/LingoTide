@@ -5,7 +5,7 @@
 
 // OPUS only. Transform a private, hash-verified, in-memory copy. Neither the
 // file nor the user's manifest is edited. This fuses the final vocabulary
-// projection, which otherwise expands 65001*512 bytes to float every token.
+// projection, which otherwise expands vocabulary*512 bytes to float every token.
 // Match the exact signatures in both If subgraphs or use the original graph.
 namespace tl::projection {
 using View = std::string_view;
@@ -111,8 +111,9 @@ inline Bytes rewrite(View src, int level, int &count) {
 }
 inline Bytes optimize(const std::string &path) {
     std::ifstream file(path,std::ios::binary|std::ios::ate);
-    if (!file || file.tellg()!=std::streamoff(60212804)) throw std::runtime_error("unexpected decoder");
-    Bytes src(60212804,'\0');
+    if (!file || file.tellg()<std::streamoff(40000000) || file.tellg()>std::streamoff(70000000))
+        throw std::runtime_error("unexpected decoder");
+    Bytes src(static_cast<size_t>(file.tellg()),'\0');
     file.seekg(0);
     if (!file.read(src.data(),std::streamsize(src.size()))) throw std::runtime_error("short read");
     int branches=0;

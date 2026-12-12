@@ -41,7 +41,7 @@ first_launch = work / "first-launch.png"
 if first_launch.is_file() and not first_launch.is_symlink() and first_launch.stat().st_size:
     shutil.copyfile(first_launch, out / "first-launch.png")
 
-for name, folder in [("Core", None), ("Tinglan", "screens"), ("Models", "real-models")]:
+for name, folder in [("Core", None), ("Tinglan", "screens"), ("Models", "real-models"), ("Upgrade", "after-overwrite")]:
     bundle = work / (name + ".xcresult")
     if not bundle.is_dir():
         continue
@@ -95,8 +95,28 @@ if not (out / "first-launch.png").is_file():
     sys.exit("No normal launch capture")
 require("Core", "core.log", ["testInferenceHandoffCanOnlyBeTakenOnce",
                              "testIndependentVoicesVersusDelayedLeakAndMirrors",
-                             "testPacedDualFixtureDeliversBothLanguages"], 54)
+                             "testPacedDualFixtureDeliversBothLanguages",
+                             "testFullDiskPreflightFailThenPartialAudioAndRetry",
+                             "testRecordedTimeAfterPauseAndDifferentSampleRateAndChannel",
+                             "test605FinalsSurviveLiveLimitAndReopenForBothSaveChoices",
+                             "testDefaultInstallNeverRequestsOptionalWeights",
+                             "testFilipinoRequiresExplicitLockAndCannotReuseStaleBinding",
+                             "testJapaneseSourceAndEnglishTargetAreSessionSpecific",
+                             "testMixedInstructionsKeepCodeNegationTimeAndNumberReviewable",
+                             "testMissingTrackRequiresAnExplicitChoiceBeforeSaving",
+                             "testLateTextIsAtomicAndCanBeRetriedAfterDiskPressure",
+                             "testDraftAndAtomicReplacementsRemainProtectedAndExcluded",
+                             "testRapidReopenWaitsForCancelledModelWarmUp"], 79)
 require("Tinglan", "test.log", ["testFirstLaunchWithoutOverrides", "testMainEntryAndReview", "testMissingPackNeverStarts", "testDeniedMicrophone",
-                                "testDualRoutingAndBinding", "testLargeDynamicType"], 6)
+                                "testDualRoutingAndBinding", "testLargeDynamicType",
+                                "testSaveRestartPlaySeekAndDeleteWithoutMicOrModels", "test605FinalsPersistAcrossTermination",
+                                "testDiscardAndDamageLeaveNoPlayableFile", "testRecoverInterruptedDraftAfterProcessTermination",
+                                "testLanguageSelectionAndExplicitDirection"], 11)
 if os.environ.get("WANT_MODELS") == "true":
-    require("Models", "model-test.log", ["testSyntheticWaveThroughActualLocalModels"], 1)
+    require("Models", "model-test.log", ["testSyntheticWaveThroughActualLocalModels",
+        "testJapaneseAndEnglishRealModelsBothWays", "testTagalogToEnglishRealModels",
+        "testEnglishToTagalogRealModels", "testSaveRealCaptionsAfterPauseAndReprobe"], 5)
+    require("Upgrade", "upgrade.log", ["testHistoryAndPlaybackSurviveInPlaceUpgrade"], 1)
+    if not all(any(line.startswith("Stage: " + stage + " same-ID install") for line in all_lines)
+               for stage in ["before", "after"]):
+        sys.exit("Missing model and track evidence from the overwrite test")

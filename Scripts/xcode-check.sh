@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run locally with an optional directory containing the 13 pinned model files.
+# Run locally with an optional directory containing all three verified packs.
 # Hosted CI runs the very same stages separately to bound hangs and keep results.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -14,11 +14,13 @@ if [ "${1:-}" = --ci-step ]; then
   stage="$2"
   shift 2
   sim_name="Tinglan-validation-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-  case "$stage" in device|simulator|launch|core|ui|models|cleanup) ;; *) exit 2 ;; esac
+  case "$stage" in device|simulator|launch|core|ui|models|upgrade|cleanup) ;; *) exit 2 ;; esac
 fi
 pack="${1:-}"
 verify_pack() {
-  python3 Scripts/models.py "$pack" --verify
+  python3 Scripts/models.py "$pack" --pair all --verify
+  test "$(shasum -a 256 Verification/Fixtures/japanese.wav | cut -d ' ' -f 1)" = 7431916c1d920ba255daf1615a8e3c755081717d493c77f2af3996b31dcb13dc
+  test "$(shasum -a 256 Verification/Fixtures/tagalog.wav | cut -d ' ' -f 1)" = de97f82b0ab4f41701c96596724e3cd018318d6d9710a818ed0b85eb210f483d
   test "$(shasum -a 256 Verification/Fixtures/room.wav | cut -d ' ' -f 1)" = 16107d43f1971df18a4b28563091bb8151b0b4b3279b53f97f7c99bc800f4311
 }
 if [ "$stage" = all ] && [ -n "$pack" ]; then verify_pack; fi
@@ -130,17 +132,36 @@ if [ "$stage" = models ] || { [ "$stage" = all ] && [ -n "$pack" ]; }; then
   test -n "$data" && test -d "$data" || exit 1
   support="$data/Library/Application Support"
   mkdir -p "$support/TinglanEvidence" "$support/TinglanModels/bundle-1.0.0"
-  cp Verification/Fixtures/room.wav "$support/TinglanEvidence/room.wav"
+  for fixture in room japanese tagalog; do
+    cp "Verification/Fixtures/$fixture.wav" "$support/TinglanEvidence/$fixture.wav"
+  done
   python3 - "$pack" "$support/TinglanModels/bundle-1.0.0" <<'PY'
 import json,shutil,sys
 from pathlib import Path
-for row in json.loads(Path("Resources/Models.json").read_text())["assets"]:
+catalog=json.loads(Path("Resources/Models.json").read_text())
+rows=catalog["assets"]+[item for extra in catalog["additional"].values() for item in extra]
+for row in rows:
     shutil.copyfile(Path(sys.argv[1])/row["file"],Path(sys.argv[2])/row["file"])
 PY
   run_suite Models TinglanUITests/TinglanModelUITests model-test.log 300
   grep -E 'testSyntheticWaveThroughActualLocalModels.*passed' "$out/model-test.log" >/dev/null
   xcrun xcresulttool export attachments --path "$out/Models.xcresult" --output-path "$out/real-models"
 elif [ "$stage" = all ]; then
-  echo "No pack supplied. Skipped optional real-model UI test."
+  echo "No pack supplied. Skipped optional real-model UI and overwrite tests."
+fi
+if [ "$stage" = upgrade ] || { [ "$stage" = all ] && [ -n "$pack" ]; }; then
+  echo "Stage: verify saved tracks and models before same-ID install"
+  xcrun simctl terminate "$device" "$identifier" >/dev/null 2>&1 || true
+  python3 Scripts/check-overwrite.py before "$device" "$sim_name" "$identifier" "$out/only-synthetic.digest"
+  # Diagnostic simulator build 3 only. The released device IPA stays build 2.
+  # Rebuild from identical source, never uninstall or remove the app container.
+  sim+=(CURRENT_PROJECT_VERSION=3)
+  xcodebuild "${common[@]}" "${sim[@]}" build-for-testing 2>&1 | tee "$out/upgrade-build.log"
+  test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")" = 3
+  test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = "$identifier"
+  xcrun simctl install "$device" "$app"
+  python3 Scripts/check-overwrite.py after "$device" "$sim_name" "$identifier" "$out/only-synthetic.digest"
+  run_suite Upgrade TinglanUITests/TinglanUpgradeUITests upgrade.log 240
+  xcrun xcresulttool export attachments --path "$out/Upgrade.xcresult" --output-path "$out/after-overwrite"
 fi
 echo "See $out for build logs, XCTest results and synthetic-input screenshots."

@@ -38,6 +38,27 @@ https://huggingface.co/Helsinki-NLP/opus-mt-en-zh
 https://huggingface.co/Xenova/opus-mt-en-zh/tree/046f55aec303cdee3e0318604406d4df20f1e8ea
 两向均采用 Xenova 的量化 ONNX 转换、合并解码器、源端 SentencePiece 数据和词汇表。听澜在本机内存中将匹配的词表投影改为动态量化矩阵乘，不修改磁盘文件。该近似优化可能改变个别词的选择。自有 Swift 代码读取词表和分词数据。
 
+可选日英离线包
+日译英采用 Helsinki-NLP（Jörg Tiedemann 与 Santhosh Thottingal）的 OPUS-MT，Apache License 2.0。Xenova 量化 ONNX，匹配时使用上述本地投影优化。
+https://huggingface.co/Helsinki-NLP/opus-mt-ja-en
+https://huggingface.co/Xenova/opus-mt-ja-en/tree/1a906cfaaf7c8f4193f67f5885c082aa6dbd9d16
+英译日采用 staka 的 FuguMT，Kadonox 量化 ONNX 转换，按 CC BY-SA 4.0 许可，见 CC-BY-SA-4.0.txt。原始权重与转换版权归其各自作者。听澜按清单直接下载量化版本，不更改磁盘权重。
+https://huggingface.co/staka/fugumt-en-ja
+https://huggingface.co/Kadonox/fugumt-en-ja-onnx/tree/0997e6ce157c3e784fcfc9917bf57ab4c74dbadc
+https://creativecommons.org/licenses/by-sa/4.0/
+
+可选菲英离线包
+菲律宾语识别采用 NCSpeech 的 Tagalog FastConformer，按 CC BY 4.0 许可。OpenVoiceOS 导出 CTC ONNX，AladdinChen 增加元数据并按通道动态量化为 INT8。听澜使用原样的量化文件与词表，自行实现特征提取和解码。
+https://huggingface.co/NCSpeech/stt_tl_fastconformer_hybrid_large
+https://huggingface.co/OpenVoiceOS/stt-tl-fastconformer-hybrid-large-onnx/tree/e7eb84062e138d2f531ef349f0c5a164846c019b
+https://huggingface.co/AladdinChen/trans-local-speech-models/blob/035921168a44cf4702e81eed7f3c9094c538323b/LICENSES.md
+https://creativecommons.org/licenses/by/4.0/
+菲英两向采用 Helsinki-NLP 的 OPUS-MT，Apache License 2.0。使用 HackitzLabs 的量化 ONNX、合并解码器、源端分词和词汇表，匹配时使用上述本地投影优化。
+https://huggingface.co/Helsinki-NLP/opus-mt-tl-en
+https://huggingface.co/Helsinki-NLP/opus-mt-en-tl
+https://huggingface.co/HackitzLabs/opus-mt-tl-en/tree/3cdff3d5ff100727b95c05c32dbcef8f2ef26507
+https://huggingface.co/HackitzLabs/opus-mt-en-tl/tree/d41e954482d27dd129179d20ca680bcbae84866c
+
 ONNX Runtime
 Copyright (c) Microsoft Corporation，MIT，见 ONNXRuntime.txt 和 ORT-Notices.txt。
 https://github.com/microsoft/onnxruntime/tree/v1.23.2

@@ -93,5 +93,137 @@
       "sha256": "22c957348eed495ee925afc40a36da3e387c8a34a734c8486967c2dca271613e",
       "role": "en-zh"
     }
-  ]
+  ],
+  "additional": {
+    "ja-en": [
+      {
+        "file": "ja-en-enc.onnx",
+        "url": "https://huggingface.co/Xenova/opus-mt-ja-en/resolve/1a906cfaaf7c8f4193f67f5885c082aa6dbd9d16/onnx/encoder_model_quantized.onnx",
+        "size": 50705822,
+        "sha256": "345262b16bcdda1468b0f3380c112b7ce79f731176b4b1d21f6edd5b2ae0d25c",
+        "role": "ja-en"
+      },
+      {
+        "file": "ja-en-dec.onnx",
+        "url": "https://huggingface.co/Xenova/opus-mt-ja-en/resolve/1a906cfaaf7c8f4193f67f5885c082aa6dbd9d16/onnx/decoder_model_merged_quantized.onnx",
+        "size": 58001744,
+        "sha256": "b304d0014e4e1575437b6af95467b6cb54405d923732d8359113bd6dbbee93c0",
+        "role": "ja-en"
+      },
+      {
+        "file": "ja-en-source.spm",
+        "url": "https://huggingface.co/Xenova/opus-mt-ja-en/resolve/1a906cfaaf7c8f4193f67f5885c082aa6dbd9d16/source.spm",
+        "size": 781853,
+        "sha256": "d0b5c3b10b5959f056ff2c86e2f2356129242ff1fc72d3a4a34d6a8c0eee4e57",
+        "role": "ja-en"
+      },
+      {
+        "file": "ja-en-vocab.json",
+        "url": "https://huggingface.co/Xenova/opus-mt-ja-en/resolve/1a906cfaaf7c8f4193f67f5885c082aa6dbd9d16/vocab.json",
+        "size": 1622775,
+        "sha256": "a1667b43d021e09c76f385101bd473f20b5691a12cdca7dda43e4a8daff20021",
+        "role": "ja-en"
+      },
+      {
+        "file": "en-ja-enc.onnx",
+        "url": "https://huggingface.co/Kadonox/fugumt-en-ja-onnx/resolve/0997e6ce157c3e784fcfc9917bf57ab4c74dbadc/onnx/encoder_model_quantized.onnx",
+        "size": 35979078,
+        "sha256": "60b290662bcb83d7ac1f20749dcbac95d4ff92752389ae418fd514ef0d4ce50b",
+        "role": "en-ja"
+      },
+      {
+        "file": "en-ja-dec.onnx",
+        "url": "https://huggingface.co/Kadonox/fugumt-en-ja-onnx/resolve/0997e6ce157c3e784fcfc9917bf57ab4c74dbadc/onnx/decoder_model_merged_quantized.onnx",
+        "size": 108678224,
+        "sha256": "669dbec3443a70f278b9e713598751d0f34d5b0b28aeab8d0f1a9f20ccd87c97",
+        "role": "en-ja"
+      },
+      {
+        "file": "en-ja-source.spm",
+        "url": "https://huggingface.co/Kadonox/fugumt-en-ja-onnx/resolve/0997e6ce157c3e784fcfc9917bf57ab4c74dbadc/source.spm",
+        "size": 768297,
+        "sha256": "92fcbf6449e47457866ec98891dab09ef625e57d9637fe3fdbbe44fc1a365b6d",
+        "role": "en-ja"
+      },
+      {
+        "file": "en-ja-vocab.json",
+        "url": "https://huggingface.co/Kadonox/fugumt-en-ja-onnx/resolve/0997e6ce157c3e784fcfc9917bf57ab4c74dbadc/vocab.json",
+        "size": 791091,
+        "sha256": "2c0b445181f51bdea35b976a909ba450447ca9d00a2e8d9c978ae1ef46ef964e",
+        "role": "en-ja"
+      }
+    ],
+    "tl-en": [
+      {
+        "file": "fil.onnx",
+        "url": "https://huggingface.co/AladdinChen/trans-local-speech-models/resolve/035921168a44cf4702e81eed7f3c9094c538323b/models/fil/fil-model.int8.onnx",
+        "size": 174544034,
+        "sha256": "2a3e324be1d9c84626c66e713290ec6f059f64bf870fdfb3d3845f63612620a6",
+        "role": "fil"
+      },
+      {
+        "file": "fil-tokens.txt",
+        "url": "https://huggingface.co/AladdinChen/trans-local-speech-models/resolve/035921168a44cf4702e81eed7f3c9094c538323b/models/fil/fil-tokens.txt",
+        "size": 11651,
+        "sha256": "53a69a87a034344d681ed236cb5da18a0bf8cab54b0d48bc4a255f0e0a295de5",
+        "role": "fil"
+      },
+      {
+        "file": "tl-en-enc.onnx",
+        "url": "https://huggingface.co/HackitzLabs/opus-mt-tl-en/resolve/3cdff3d5ff100727b95c05c32dbcef8f2ef26507/onnx/encoder_model_quantized.onnx",
+        "size": 48904607,
+        "sha256": "755d641a9daf7fe59acdf0aa1e903a56f77eeede8e409a4b06432b841e69228e",
+        "role": "tl-en"
+      },
+      {
+        "file": "tl-en-dec.onnx",
+        "url": "https://huggingface.co/HackitzLabs/opus-mt-tl-en/resolve/3cdff3d5ff100727b95c05c32dbcef8f2ef26507/onnx/decoder_model_merged_quantized.onnx",
+        "size": 56186456,
+        "sha256": "9062f70ec26b79de9b20cd00a8e45cb11b31bf05eb5fdf4805568eadc39dd1d7",
+        "role": "tl-en"
+      },
+      {
+        "file": "tl-en-source.spm",
+        "url": "https://huggingface.co/HackitzLabs/opus-mt-tl-en/resolve/3cdff3d5ff100727b95c05c32dbcef8f2ef26507/source.spm",
+        "size": 833838,
+        "sha256": "22951af70fe5dc1802f6464a3fd6975a377a9af2f124512a76784a351c10acbc",
+        "role": "tl-en"
+      },
+      {
+        "file": "tl-en-vocab.json",
+        "url": "https://huggingface.co/HackitzLabs/opus-mt-tl-en/resolve/3cdff3d5ff100727b95c05c32dbcef8f2ef26507/vocab.json",
+        "size": 1433774,
+        "sha256": "de920f0524e46b98b99ff71e45f746059a35db2664b1fd3a1b67bbda8ed23358",
+        "role": "tl-en"
+      },
+      {
+        "file": "en-tl-enc.onnx",
+        "url": "https://huggingface.co/HackitzLabs/opus-mt-en-tl/resolve/d41e954482d27dd129179d20ca680bcbae84866c/onnx/encoder_model_quantized.onnx",
+        "size": 48994207,
+        "sha256": "046c4ace3e9d0063d39be78bee7d35672e2636ffb03b24e6c715b4d46bb7fd51",
+        "role": "en-tl"
+      },
+      {
+        "file": "en-tl-dec.onnx",
+        "url": "https://huggingface.co/HackitzLabs/opus-mt-en-tl/resolve/d41e954482d27dd129179d20ca680bcbae84866c/onnx/decoder_model_merged_quantized.onnx",
+        "size": 56276756,
+        "sha256": "ed432f53275657b6fc3fb476754735c344ea096cdab2c230796d4721d937b908",
+        "role": "en-tl"
+      },
+      {
+        "file": "en-tl-source.spm",
+        "url": "https://huggingface.co/HackitzLabs/opus-mt-en-tl/resolve/d41e954482d27dd129179d20ca680bcbae84866c/source.spm",
+        "size": 826681,
+        "sha256": "feaf3e0cf579e3daeb6bac5dc94b906efed40e89b544d269cec9bdbb4f05f8e1",
+        "role": "en-tl"
+      },
+      {
+        "file": "en-tl-vocab.json",
+        "url": "https://huggingface.co/HackitzLabs/opus-mt-en-tl/resolve/d41e954482d27dd129179d20ca680bcbae84866c/vocab.json",
+        "size": 1439462,
+        "sha256": "e351db69de0aa88d3639d8cb81dedae925f95cee92169e30bc81a166c290cf05",
+        "role": "en-tl"
+      }
+    ]
+  }
 }

@@ -6,7 +6,15 @@ catalog=json.loads((Path(__file__).resolve().parents[1]/"Resources/Models.json")
 p=argparse.ArgumentParser()
 p.add_argument("directory",type=Path)
 p.add_argument("--verify",action="store_true",help="never open a network connection")
+p.add_argument("--pair",choices=["zh-en","ja-en","tl-en","all"],default="zh-en",
+               help="fetch only this pair, or the union for full simulator validation")
 opt=p.parse_args()
+rows=catalog["assets"].copy()
+if opt.pair == "all":
+    for extra in catalog["additional"].values(): rows.extend(extra)
+elif opt.pair != "zh-en":
+    rows=[r for r in rows if r["role"] in {"asr","speaker","turn","vad"}]+catalog["additional"][opt.pair]
+if len({r["file"] for r in rows})!=len(rows):sys.exit("Duplicate model name")
 if not opt.verify: opt.directory.mkdir(parents=True,exist_ok=True)
 def valid(path,a):
     if not path.is_file() or path.is_symlink() or path.stat().st_size!=a["size"]: return False
@@ -15,7 +23,7 @@ def valid(path,a):
         for chunk in iter(lambda:f.read(1024*1024),b""):sha.update(chunk)
     return sha.hexdigest()==a["sha256"]
 errors=[]
-for asset in catalog["assets"]:
+for asset in rows:
     file=opt.directory/asset["file"]
     if not valid(file,asset) and not opt.verify:
         if file.exists() or file.is_symlink(): sys.exit(f"Existing file differs. Move it aside before retrying: {file}")
@@ -29,4 +37,4 @@ for asset in catalog["assets"]:
         errors.append(file)
     else: print("OK",asset["file"],asset["size"],asset["sha256"])
 if errors: sys.exit(2)
-print("Pack",catalog["version"],len(catalog["assets"]),"files",sum(a["size"] for a in catalog["assets"]),"bytes")
+print("Pack",opt.pair,catalog["version"],len(rows),"files",sum(a["size"] for a in rows),"bytes")

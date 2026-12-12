@@ -68,9 +68,9 @@ struct ActiveRoute: Hashable, Sendable {
         if lanes.isEmpty { return "当前输入与实际声道不一致，请切回单路重新检测。" }
         if isParallel && ports.count > 1 { return "检测到两个同时工作的输入。请先分别对着两支麦克风说话。" }
         if isParallel { return "同一设备提供多个声道。请确认两支麦克风没有被硬件混音。" }
-        if ports.first?.kind == .builtIn { return "内建阵列由 iOS 统一处理。可共用输入自动判断中英，或锁定一种语言。" }
+        if ports.first?.kind == .builtIn { return "内建阵列由 iOS 统一处理。可共用输入自动判断语言，或锁定一种语言。" }
         if ports.first?.kind.wireless == true { return "耳麦当前提供一路输入。蓝牙通话带宽可能影响远场识别。" }
-        return "当前只有一路可靠输入。可切换设备，共用输入自动判断中英或锁定语言。"
+        return "当前只有一路可靠输入。可切换设备，共用输入自动判断语言或锁定语言。"
     }
 }
 
@@ -131,22 +131,31 @@ struct LaneBinding: Equatable, Sendable {
 }
 struct CapturePlan: Equatable, Sendable {
     let route: ActiveRoute
-    let bindings: [LaneBinding]
-    init(_ choice: InputChoice, proof: MicProof, current: ActiveRoute) throws {
+    private(set) var bindings: [LaneBinding]
+    let pair: MeetingPair
+    init(_ choice: InputChoice, proof: MicProof, current: ActiveRoute, pair: MeetingPair = .chineseEnglish) throws {
+        self.pair = pair
         guard current == proof.route else { throw LocalFailure.routeChanged }
         guard proof.received else { throw LocalFailure.notPrepared }
         let ids = Set(current.lanes.map(\.id))
         switch choice {
         case let .single(lane,lock):
-            guard ids.contains(lane) else { throw LocalFailure.audio }
+            guard ids.contains(lane), pair.automatic || lock != nil, lock.map({ pair.languages.contains($0) }) ?? true else { throw LocalFailure.audio }
             bindings = [LaneBinding(index: lane,lock: lock)]
         case let .separate(zh,en):
             guard current.isParallel, ids.contains(zh), ids.contains(en), proof.allows(zh,en) else {
                 throw LocalFailure.splitInvalid
             }
-            bindings = [LaneBinding(index: zh,lock: .chinese), LaneBinding(index: en,lock: .english)]
+            bindings = [LaneBinding(index: zh,lock: pair.first), LaneBinding(index: en,lock: pair.second)]
         }
         route = current
+    }
+    func relocking(to lock: Language?) -> Self {
+        guard bindings.count == 1,let binding = bindings.first,
+              lock.map(pair.languages.contains) ?? pair.automatic else { return self }
+        var copy = self
+        copy.bindings = [LaneBinding(index:binding.index,lock:lock)]
+        return copy
     }
     func verify(_ live: ActiveRoute) throws {
         guard live == route else { throw LocalFailure.routeChanged }
@@ -154,7 +163,7 @@ struct CapturePlan: Equatable, Sendable {
     var summary: String {
         bindings.compactMap { binding in
             guard let name = route.lanes.first(where: { $0.id == binding.index })?.name else { return nil }
-            return (binding.lock?.title ?? "中英自动") + " · " + name
+            return (binding.lock?.title ?? pair.shortTitle+"自动") + " · " + name
         }.joined(separator: "\n")
     }
 }
