@@ -52,3 +52,9 @@ bash Scripts/xcode-check.sh "$HOME/TinglanModels"
 - [超文](https://huggingface.co/rhasspy/piper-voices/tree/main/zh/zh_CN/chaowen/medium)的模型卡标注训练数据为 CC0。[LJ Speech](https://keithito.com/LJ-Speech-Dataset/) 的训练数据为公有领域。
 - [LibriTTS-R](https://www.openslr.org/141/) 的 39 号合成声线来自 [Piper libritts_r](https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/libritts_r/medium)。数据集采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)，详见[三张模型卡](Verification/Fixtures/Credits)。
 - [第三方许可及归属](Resources/Licenses)适用于对应的依赖、数据与模型。仓库不附带推理库二进制文件或模型权重。
+
+## 许可证 / License
+
+本仓库由 Xenon-XG 持有版权的原创应用源代码、测试代码、构建脚本及原创文档采用 [MITNC-1.0](LICENSE)（MIT + No Claude）。第三方代码、依赖、运行库、模型、模型权重、数据集、合成音频、字体及其相关资源仍适用各自原有的许可与归属声明；本许可证不重新授权任何第三方材料。请参阅 [Resources/Licenses](Resources/Licenses) 和 [Verification/Fixtures/Credits](Verification/Fixtures/Credits)。
+
+本次许可自采用之日起适用，不撤销或限制此前已经依法授予的许可。
